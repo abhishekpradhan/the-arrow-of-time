@@ -1,11 +1,11 @@
 // The plasma that fills the young universe, seen from inside it, from the Big Bang to the
 // moment it turns transparent. There is no outside to watch the bang from: the instant after
 // the point lets go the camera is in the fireball, and space carries the plasma past it (a
-// flight through a volume of fire, towards the place everything came from). Clouds of denser
+// flight through a volume of fire, with no preferred centre). Clouds of denser
 // plasma, threaded with hot filaments, hang against the glow of everything behind them. The
 // shots (film/shots/universe.ts) animate the flight, the temperature and the density: the
 // first rush and the title, inflation, the nuclear age, and the clearing at first light, when
-// the fog thins away in front of a great light and what is left is the sky.
+// the fog thins away and what is left is the sky.
 #include <noise>
 #include <color>
 in vec2 vUv; out vec4 fragColor;
@@ -42,13 +42,13 @@ void main() {
   float jitter = hash12(gl_FragCoord.xy + uSeed * 61.7);
   float t = 0.1 + 0.035 * jitter;
   // What is dead centre is far away and still small: the middle of the frame is calmer.
-  float calm = uCalm * exp(-pow(p.x / 0.8, 2.0) - pow(p.y / 0.2, 2.0));
+  float calm = uCalm * exp(-dot(p * vec2(1.25, 5.0), p * vec2(1.25, 5.0)));
   vec3 acc = vec3(0.0);
   float trans = 1.0;
   if (uDens > 0.001) {
     for (int i = 0; i < STEPS; i++) {
       float dt = 0.03 + 0.04 * t;
-      vec3 pos = vec3(roll * (rd.xy * t), (uTravel + rd.z * t) * stretch);
+      vec3 pos = vec3(roll * (rd.xy * t), uTravel + rd.z * t * stretch);
       vec4 big = texture(uNoise, pos * 0.043 + vec3(0.13, 0.57, 0.31));
       vec4 fine = texture(uNoise, pos * 0.16 + (big.xyz - 0.5) * 0.42);
       // Far away the steps outgrow the fine detail: let it go rather than alias it into grit.
@@ -89,5 +89,17 @@ void main() {
   }
   float gh = max(uGlowHeat + 0.25 * ahead + 0.1 * spots, 0.06);
   vec3 glow = fireRamp(gh) * (0.42 + 0.75 * gh * gh) * uPower * (0.8 + 1.2 * ahead) * (1.0 + (0.5 + 0.5 * uMottle * (1.0 - uGlowHeat)) * spots);
+  // The CMB has tiny temperature fluctuations. Amplify them in false
+  // colour, on the same sky as the amber last-scattering glow. Expansion
+  // shifts the glow out of view while cool troughs linger into the dark ages.
+  if (uMottle > 0.0) {
+    float field = spots + 0.115 * gnoise(rd * 82.0);
+    vec3 cold = vec3(0.064, 0.155, 0.31);
+    vec3 warm = vec3(1.08, 0.48, 0.144);
+    vec3 sky = mix(cold, warm, smoothstep(-0.28, 0.21, field));
+    sky += vec3(0.63, 0.45, 0.28) * smoothstep(0.14, 0.55, field);
+    float redshift = smoothstep(0.3, 0.52, uHeat);
+    glow = mix(glow, sky * uPower * mix(vec3(0.16, 0.35, 0.68), vec3(0.85), redshift), uMottle);
+  }
   fragColor = vec4(acc + trans * max(glow, 0.0), trans);
 }

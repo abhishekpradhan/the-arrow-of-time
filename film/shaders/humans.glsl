@@ -133,7 +133,12 @@ void main() {
     float x = i == 0 ? -0.78 : i == 1 ? -0.27 : i == 2 ? 0.1 : 0.98;
     float s = 0.1 + 0.05 * fract(fi * 0.61);
     vec2 q = (pm - vec2(x, plain - 0.004)) / s;
-    fill(col, sdAcacia(q, 1.0) * s, px, inkIn(air, 0.34, INK));
+    float tree = sdAcacia(q,1.,fi*4.1);
+    if(tree < 0.23) {
+      float leaves = gfbm(q*43.+fi*8.,3);
+      tree += smoothstep(0.72,1.04,q.y)*0.114*leaves;
+      fill(col,tree*s,px,inkIn(air,0.196+0.064*leaves,INK));
+    }
   }
   // Giraffes crossing the plain, left to right.
   for (int i = 0; i < 3; i++) {
@@ -143,17 +148,25 @@ void main() {
     vec2 q = (pm - base) / s;
     fill(col, sdGiraffe(q, uGTime * 1.6 + fi * 1.9) * s, px, inkIn(air, 0.3, INK));
   }
+  // Break up the horizon with clumps of dry grass, slipping past
+  // the animals at a different rate from the distant escarpment.
+  vec2 field = p0 + vec2(uPan*0.58,0.);
+  float tips = -0.141 + 0.009*gfbm(vec2(field.x*53.,1.),4) + 0.005*gnoise(vec2(field.x*473.,7.));
+  fill(col,field.y-tips,px,inkIn(air,0.12,INK));
   // Mist over the plain, catching the last light.
   col += st.glow * 0.02 * mistBand(pm, plain - 0.02, 0.015, uGTime, 2.0);
 
   // ---- near: the ground, the kopje, the fire and the people.
   vec2 pn = p0 + vec2(uPan * 1.0, 0.0);
   air = airAt(pn.x, HY, sun, uElev);
-  float ground = -0.24 + 0.012 * gnoise(vec2(pn.x * 3.0, 7.0));
+  float ground = -0.24 + 0.012 * gnoise(vec2(pn.x * 3.0, 7.0)) + 0.004*gfbm(vec2(pn.x*95.,5.),3);
   float fl = flick(uGTime);
   vec2 fp = FIREPOS;
   float dF = length((pn - fp) * vec2(1.0, 1.6));
   vec3 fireLight = FIRE * fl * (0.55 * exp(-dF * 7.0) + 0.12 * exp(-dF * 2.2));
+  float drifting = gfbm(pn*vec2(6.,92.) - vec2(0.42*t,0.),4);
+  col *= 0.83+0.17*smoothstep(-0.38,-0.12,pn.y);
+  col += st.glow*(0.041+0.05*drifting)*exp(-abs(pn.y+0.151)*52.);
   // Ground: dark, warmed round the fire.
   if (pn.y < ground + 0.002) {
     vec3 g = inkIn(air, 0.03, INK) + fireLight * vec3(0.45, 0.3, 0.2) * smoothstep(0.06, -0.01, ground - pn.y);
@@ -198,7 +211,7 @@ void main() {
     Pose f = standPose(sin(uGTime * 1.2), look);
     f.handF = f.neck + vec2(0.05, -0.36);
     float d = sdFigure(q, f, vec4(0.0, 0.55, 0.0, 0.0), 1.0) * s;
-    col = mix(col, INK, cover(d, px));
+    col = mix(col, INK+FIRE*fl*0.16*exp(-abs(d)*625.)*smoothstep(0.01,-0.025,q.x), cover(d, px));
     float x1 = 0.46;
     vec2 base1 = vec2(x1, kopjeTop(x1) - 0.003);
     float s1 = 0.11;
@@ -213,9 +226,11 @@ void main() {
     float logs = min(sdTaper(pn, fp + vec2(-0.05, -0.008), fp + vec2(0.04, 0.006), 0.007, 0.006), sdTaper(pn, fp + vec2(0.05, -0.008), fp + vec2(-0.035, 0.008), 0.007, 0.006));
     col = mix(col, INK + FIRE * 0.6 * fl * smoothstep(0.04, 0.0, length(pn - fp)), cover(logs, px));
     vec2 fq = (pn - fp) / 0.06;
-    float n = fbm(vec2(fq.x * 2.6, fq.y * 1.8 - uGTime * 4.2), 4);
-    float shape = smoothstep(0.95, 0.15, length(vec2(fq.x * (1.3 + fq.y * 0.9), fq.y * 0.5 - 0.42))) * step(-0.05, fq.y);
-    float flame = saturate(shape * (n * 1.7 - 0.25) * (0.7 + 0.3 * fl));
+    vec2 flow = vec2(fq.x * 2.8, fq.y * 1.4 - uGTime * 3.3);
+    fq.x += 0.25 * gnoise(flow) - 0.06 * fq.y;
+    float n = gfbm(flow * vec2(2.1, 1.0), 4);
+    float shape = 0.96 - length(vec2(fq.x * 1.2, fq.y * 0.5 + 0.1));
+    float flame = smoothstep(-0.12,0.61,shape + n * 0.85) * smoothstep(-0.08,0.04,fq.y);
     col += fireRamp(0.35 + 0.65 * flame) * flame * 3.2;
     col += FIRE * exp(-length((pn - fp - vec2(0.0, 0.012)) * vec2(1.0, 1.4)) / 0.035) * 0.5 * fl;
     col += vec3(1.0, 0.4, 0.1) * smoothstep(0.03, 0.0, length((pn - fp) * vec2(1.0, 4.0))) * 1.5;

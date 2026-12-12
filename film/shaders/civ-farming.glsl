@@ -1,4 +1,4 @@
-// Farming, 10,000 BCE: sunrise over a field of wild wheat in the foothills of the Fertile
+// Farming, c. 9000 BCE: sunrise over a field of wild wheat in the foothills of the Fertile
 // Crescent. The sun clears the hills through the morning mist; a woman reaps with a flint sickle,
 // another carries a sheaf home on her head, a child and a dog run ahead; smoke rises from the
 // round huts of the village on the rise, and birds get up off the field. The wheat is backlit:
@@ -17,7 +17,8 @@ float through(vec2 p) { return 0.05 + 1.7 * exp(-length((p - uSun) * vec2(0.75, 
 float field(vec2 q, vec2 p, float y0, float h, float gap, float row, float aa, out float glow) {
   float earD, awnD;
   float d = wheatRow(q - vec2(0.0, y0), gap, h, row, uGTime, earD, awnD);
-  d = min(d, q.y - y0 - h * 0.35);
+  float heads = y0 + h * (0.42 + 0.34*gfbm(vec2(q.x*12.,row),4) + 0.22*gnoise(vec2(q.x*130.,row)));
+  d = min(d, q.y - heads);
   float c = cover(d, aa);
   float rim = exp(-max(earD, 0.0) / (aa + 0.006 * h)) * (1.0 - 0.7 * cover(earD + aa, aa));
   float awn = cover(awnD - 0.0025 * h, aa);
@@ -163,11 +164,14 @@ vec3 scene(vec2 p) {
   col = mix(col, inkIn(air, 0.05, INK), a) + GOLD * glow * 0.6;
 
   // ---- near: tall wheat in two uneven rows, haloed where the sun comes through it.
+  q = L(p, 1.48);
+  a = field(q, p, -0.321, 0.105, 0.008, 4.0, PX * 1.1, glow);
+  col = mix(col, INK, a) + GOLD * glow * 0.47;
   q = L(p, 2.0);
-  a = field(q, p, -0.42, 0.13, 0.018, 3.0, PX * 1.3, glow);
+  a = field(q, p, -0.40, 0.165, 0.018, 3.0, PX * 1.3, glow);
   col = mix(col, INK * 0.85, a) + GOLD * glow * 0.6;
   q = L(p, 2.5);
-  a = field(q + vec2(0.37, 0.0), p, -0.47, 0.17, 0.027, 7.0, PX * 1.8, glow);
+  a = field(q + vec2(0.37, 0.0), p, -0.455, 0.21, 0.027, 7.0, PX * 1.8, glow);
   col = mix(col, INK * 0.7, a) + GOLD * glow * 0.55;
   return col;
 }

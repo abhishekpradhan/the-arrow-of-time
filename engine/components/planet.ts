@@ -91,7 +91,7 @@ vec3 stormWarp(vec3 p) {
     float d = distance(p, c) / r;
     if (d > 2.4) continue;
     // (Wound no tighter at the eye than the noise can show, or it rings.)
-    float a = sgn * 2.6 * exp(-0.8 * d * d) / (0.62 + d);
+    float a = sgn * 1.85 * exp(-0.8 * d * d) / (0.62 + d);
     o = rotAxis(c, a) * o;
   }
   return o;
@@ -109,6 +109,8 @@ vec2 cloudAt(vec3 cq, int oct) {
   float thr = 1.0 - uClouds * 0.85;
   // Fine structure eats into the edges so banks break up into cells and wisps.
   float fine = fbm(s * 21.0 + w * 2.0 + 3.0, 4);
+  float wisps = gfbm(s * 67.0 + 1.65 * w + 1.35 * fine, 4);
+  n += (fine - 0.5) * 0.34 + wisps * 0.135;
   float m = n - 0.15 * (1.0 - fine) * smoothstep(thr + 0.34, thr - 0.05, n);
   float dense = smoothstep(thr, thr + 0.16, m);
   // High, thin cloud drawn out along the wind.
@@ -135,7 +137,12 @@ vec3 surface(vec3 q, float h, float daylight, out float spec, out vec3 emit, out
     vec3 w2 = vec3(gnoise(q * 8.0 + 3.0), gnoise(q * 8.0 + 7.0), gnoise(q * 8.0 + 13.0));
     // Fine cooling joints inside the plates: a small, strongly warped cell pattern, faint.
     vec2 wb = worley(q * 9.1 + uSeed * 1.7 + 1.1 * w1 + 0.45 * w2);
-    float e1 = min(abs(f1), abs(f2) * 1.25), e2 = wb.y - wb.x;
+    // Cooling makes a scaly skin between the long rifts. Warp both banks
+    // with the same field so that they meet when the lava channel narrows.
+    float crustFold = gfbm(q * 42.0 + 1.7 * w2, 4);
+    float fissure = abs(gfbm(q * 17.0 + 2.2 * w1 + 0.32 * w2, 4));
+    float e1 = min(abs(f1 + 0.039 * crustFold), abs(f2 - 0.029 * crustFold) * 1.25);
+    float e2 = wb.y - wb.x;
     // Where the crust is pulled apart the rifts gape; elsewhere they are welded hairlines or
     // closed altogether.
     float tension = fbm(q * 2.4 + uSeed + 7.0, 4);
@@ -149,15 +156,17 @@ vec3 surface(vec3 q, float h, float daylight, out float spec, out vec3 emit, out
     float skin = smoothstep(0.35, 0.7, fbm(q * 26.0 + w2 + uSeed, 3));
     float seaHeat = sea * (0.42 + 0.75 * churn) * (1.0 - 0.45 * skin);
     float flick = 0.75 + 0.5 * fbm(q * 9.0 + uGTime * 0.05, 3);
-    float heat = saturate(max(max(rift, vein * 0.55), seaHeat) * flick);
+    float capillaries = exp(-fissure * 64.0) * exp(-e1 * 13.0);
+    float heat = saturate(max(max(rift, vein * 0.55), seaHeat) * flick * (0.86 + 0.51 * crustFold)
+      + capillaries * (0.32 + 0.53 * open));
     // Heat soaks into the plates beside the rifts, and hot spots glow through thin crust.
     float nearRift = exp(-e1 / (0.03 + 0.09 * open)) * (0.2 + 0.8 * open);
     float spot = smoothstep(0.62, 0.9, fbm(q * 5.5 + uSeed + 31.0, 4)) * (1.0 - uCrust * 0.6);
     vec3 crust = mix(vec3(0.02, 0.016, 0.014), vec3(0.09, 0.066, 0.052), fbm(q * 22.0 + uSeed, 4));
-    crust *= 0.7 + 0.6 * smoothstep(0.0, 0.25, e2);
+    crust *= (0.54 + 0.78 * crustFold) * (0.72 + 0.28 * smoothstep(0.0, 0.25, e2));
     col = mix(col, crust, uLava);
-    vec3 glow = fireRamp(0.14 + 0.64 * heat) * heat * heat * 1.2;
-    glow += vec3(0.55, 0.085, 0.02) * (nearRift * nearRift * 0.4 + spot * 0.5) * (1.0 - heat);
+    vec3 glow = fireRamp(0.21 + 0.49 * heat) * heat * heat * 2.3;
+    glow += vec3(0.74, 0.068, 0.015) * (nearRift * nearRift * 0.55 + spot * 0.49 + 0.73 * capillaries) * (1.0 - heat);
     emit += glow * uLava;
   }
   // ---------------- real present-day Earth from Natural Earth textures
@@ -181,7 +190,18 @@ vec3 surface(vec3 q, float h, float daylight, out float spec, out vec3 emit, out
     alb *= 0.88 + 0.24 * fbm(q * 60.0, 4);
     col = mix(col, alb, uEarth);
     land = mix(1.0, isLand, uEarth);
-    emit += vec3(1.0, 0.72, 0.38) * pow(sampleEq(uRelief, q).g, 1.4) * 3.2 * uCity * (1.0 - daylight) * land;
+    // The relief map contains a coarse envelope of settlements and roads. Resolve
+    // neighbourhoods and points of light below it, rolling off detail at the horizon.
+    if (uCity > 0.0) {
+      float towns = sampleEq(uRelief, q).g;
+      float footprint = max(length(dFdx(q)),length(dFdy(q)));
+      float blocks = gfbm(q*413.,3);
+      float lamps = smoothstep(0.17,0.56,gnoise(q*1450.) + blocks*0.49);
+      float scatter = mix(0.11 + 2.4*lamps,0.41,smoothstep(0.00025,0.0012,footprint));
+      float pop = towns * (0.48 + 1.1*smoothstep(-0.13,0.48,blocks));
+      vec3 tint = mix(vec3(1.,0.49,0.19),vec3(1.,0.83,0.64),smoothstep(0.18,0.96,pop));
+      emit += tint * (towns * 0.025 + pow(pop,1.65)*scatter) * uCity * (1.-daylight) * land;
+    }
   } else if (uOcean > 0.0) {
     land = smoothstep(uSeaLevel - 0.02, uSeaLevel + 0.02, h);
     depth = saturate((uSeaLevel - h) * 2.0);
@@ -403,6 +423,10 @@ void main() {
     }
     // Night-side airglow / thermal glow of a hot planet.
     lit += uNightGlow * vec3(0.9, 0.3, 0.08) * (1.0 - daylight) * 0.2;
+    if (uCity > 0.0) {
+      vec3 fill = vec3(0.011,0.028,0.068) * (1.0 - daylight);
+      lit += fill * (0.17 + 0.28 * (1.0-land) + cov * 1.92 + 0.82 * fres);
+    }
     col = lit + emit;
     // A thick haze layer (an early methane smog, steam): flat, and thicker towards the limb.
     float rim = pow(1.0 - mu, 2.2);

@@ -31,8 +31,8 @@ sys.path.insert(0, str(ROOT / 'audio'))
 import numpy as np  # noqa: E402
 
 from studio import Mix, SR, Timeline, analysis, fx, instruments as ins, master, theory, wav  # noqa: E402
-from studio import filters as flt  # noqa: E402
-from studio.core import F32, Bounce, env_points, ns, rng  # noqa: E402
+from studio import filters as flt, osc  # noqa: E402
+from studio.core import F32, Bounce, env_points, fade, ns, rng, smooth_noise  # noqa: E402
 from studio.theory import midi, name  # noqa: E402
 from studio.timeline import fit, grid, pulses, ramp  # noqa: E402
 
@@ -66,8 +66,8 @@ FIGURE = {'Am': ['A3', 'E4', 'A4', 'E4'], 'F': ['F3', 'C4', 'F4', 'C4'],
 #: genuinely quiet; the climaxes (bang, Milky Way, asteroid, civilization to
 #: NOW, red giant, merger, Picardy) carry the loudness.
 LEVEL = {
-    'prologue': -9.0, 'riser': -4.0, 'bang': 0.0, 'universe': -1.5, 'darkages': -12.0, 'firststars': -8.0,
-    'galaxies': -2.0, 'milkyway': -2.0, 'nebula': -7.0, 'sun': -1.5, 'earth': -2.5, 'moon': -1.5, 'oceans': -6.0,
+    'prologue': -9.0, 'riser': -4.0, 'bang': -1.7, 'universe': -1.5, 'darkages': -12.0, 'firststars': -8.0,
+    'galaxies': -2.0, 'milkyway': -3.2, 'nebula': -7.0, 'sun': -1.5, 'earth': -2.5, 'moon': -1.5, 'oceans': -6.0,
     'life': 1.5, 'snowball': -11.0, 'cambrian': 1.5, 'dinosaurs': 2.0, 'impact': 0.0, 'mammals': -7.0,
     'humans': -10.0, 'caves': -4.0, 'ascent': -1.5, 'now': -10.0, 'future': -4.0, 'redgiant': 1.5,
     'whitedwarf': -8.0, 'merger': 0.0, 'laststars': -4.0, 'blackholes': -11.0, 'evaporation': -9.0,
@@ -77,7 +77,7 @@ LEVEL = {
 #: extra clock level (dB) and click brightness per section, so the heartbeat
 #: stays audible over the loudest music without being annoying in quiet parts
 TICK_BOOST = {'prologue': (0.0, 0.0), 'civilization': (7.0, 1.0), 'moonlanding': (11.0, 1.0), 'nightearth': (12.0, 1.0),
-              'mars': (5.0, 0.5), 'drift': (5.0, 0.5), 'hotearth': (3.0, 0.3), 'redgiant': (10.0, 1.0),
+              'mars': (1.5, 0.3), 'drift': (5.0, 0.5), 'hotearth': (3.0, 0.3), 'redgiant': (10.0, 1.0),
               'whitedwarf': (2.0, 0.3), 'merger': (12.0, 1.0), 'laststars': (8.0, 0.8)}
 
 #: the 8-bar theme, quarter note = 1 s: (note, beats) per bar
@@ -103,7 +103,7 @@ def up(notes, octaves=1):
 def beep(dur: float = 0.3, f: float = 1010.0) -> np.ndarray:
     """Sputnik's beep as it came out of a 1957 receiver: a plain tone with a slight warble,
     band-limited and a touch noisy, with quick fades."""
-    from studio.core import fade, tvec
+    from studio.core import tvec
     t = tvec(ns(dur))
     warble = 1.0 + 0.004 * np.sin(2 * np.pi * 7.0 * t)
     x = np.sin(2 * np.pi * f * warble * t) + 0.12 * np.sin(2 * np.pi * 2 * f * t)
@@ -116,7 +116,7 @@ def quindar(f: float) -> np.ndarray:
     """Apollo's Quindar tones: a pure 250 ms beep keyed onto the air-to-ground loop at the start
     (2525 Hz) and the end (2475 Hz) of each transmission from Houston, band-limited like the
     radio it came through."""
-    from studio.core import fade, tvec
+    from studio.core import tvec
     t = tvec(ns(0.25))
     x = (np.sin(2 * np.pi * f * t) * 0.4).astype(F32)
     x = fade(x, 0.004, 0.012)
@@ -126,7 +126,6 @@ def quindar(f: float) -> np.ndarray:
 def squelch(seed: int = 0) -> np.ndarray:
     """A voice loop's squelch closing: a short burst of noise ending in a click, band-limited like
     the radio."""
-    from studio.core import fade
     r = rng('squelch', seed)
     n = ns(0.2)
     k = np.linspace(0.0, 1.0, n, dtype=np.float64)
@@ -141,11 +140,73 @@ def armstrong() -> np.ndarray:
     recording of the air-to-ground loop (assets/apollo11/, built by tools/assets/build_apollo11.py):
     the Quindar tone that ended Houston's last call (0.25-0.6 s), then his words (1.0-4.9 s); the
     hiss is faded out after the last word."""
-    from studio.core import fade
     x, sr = wav.read_wav(str(ROOT / 'assets' / 'apollo11' / 'eagle-has-landed.wav'))
     assert sr == SR, sr
     x = np.asarray(x, dtype=F32).mean(axis=0)[:ns(4.98)]
     return fade(x, 0.01, 0.08)
+
+
+def surf(dur: float, surface: float) -> np.ndarray:
+    """The sound opens from muffled turbulence to a wave breaking close by.
+    The low surge precedes the hiss, which drifts from left to right."""
+    n = ns(dur)
+    r = rng('shore')
+    out = np.zeros((2, n), F32)
+    for channel in range(2):
+        x = osc.pink(n, r)
+        rolling = flt.bandpass_bw(x, 65, 390)
+        spray = flt.bandpass_bw(x, 660, 7100)
+        for i, gain in enumerate((1.0, 0.56)):
+            crest = surface + i * 2.65 + channel * 0.17
+            surge = env_points([(crest - 2.8, 0), (crest - 0.18, 1), (crest + 1.6, 0)], n)
+            foam = env_points([(crest - 0.39, 0), (crest + 0.28, 1), (crest + 2.9, 0)], n)
+            ripple = np.clip(0.7 + 0.38 * smooth_noise(n, 9, r), 0, 1.3)
+            out[channel] += gain * (rolling * surge + 0.52 * spray * foam * ripple)
+    return fade(out, 0.3, 0.72)
+
+
+def thunder(dur: float) -> np.ndarray:
+    """Two close cracks followed by slower, lower reflections from the headlands."""
+    r = rng('headlands')
+    n = ns(dur)
+    out = np.zeros((2, n), F32)
+    # The low front is shared, the echoes on either side of the basin arrive separately.
+    body = flt.bandpass_bw(osc.pink(n, r), 37, 142)
+    for ch in range(2):
+        t = np.arange(n) / SR
+        noise = osc.pink(n, r)
+        out[ch] += body * env_points([(0, 0), (0.026, 1), (0.14, 0.4), (0.2, 1),
+                                       (0.63, 0.47), (0.85, 0.58), (dur, 0)], n)
+        for delay, length, hi, gain in [(0, 0.12, 4600, 0.51), (0.18, 0.26, 2850, 0.45),
+                                        (0.44, 0.9, 720, 0.72), (1.37, 1.02, 310, 0.42)]:
+            dt = t - delay - ch * (0.004 + 0.13 * delay)
+            env = np.minimum(1, np.maximum(0, dt) * 700) * np.exp(-np.maximum(dt, 0) / length)
+            out[ch] += gain * env * flt.bandpass_bw(noise, 64, hi)
+        out[ch] *= np.clip(1 + 0.24 * smooth_noise(n, 12, r), 0.48, 1.48)
+    return fade(out, 0.002, 0.85)
+
+
+def grit(seed: int) -> np.ndarray:
+    """A small crush of loose rock, then the sound of the sole scuffing forward."""
+    r = rng('footfall', seed)
+    n = ns(0.48)
+    sound = osc.pink(n, r)
+    thud = flt.bandpass_bw(sound, 63, 245)
+    crunch = flt.bandpass_bw(sound, 520, 4100)
+    heel = env_points([(0, 0), (0.016, 1), (0.115, 0.38), (0.27, 0)], n)
+    toe = env_points([(0, 0), (0.05, 0.4), (0.13, 1), (0.22, 0.28), (0.47, 0)], n)
+    return fade(thud * heel + 0.38 * crunch * toe * np.clip(0.6 + 0.8 * smooth_noise(n, 82, r), 0, 2))
+
+
+def intake() -> np.ndarray:
+    """A single unvoiced intake of breath, rising into the cut to the eye."""
+    r = rng('look-up')
+    n = ns(1.32)
+    noise = osc.pink(n, r)
+    flow = env_points([(0, 0), (0.39, 0.45), (0.67, 1), (0.97, 0.54), (1.32, 0)], n)
+    throat = flt.bandpass(noise, 610, 1.6)
+    air = flt.sweep(noise, 'bandpass', 1450 + 1100 * flow, q=1.1, block=128)
+    return fade((0.75 * throat + air) * flow * (0.8 + 0.19 * smooth_noise(n, 17, r)))
 
 
 def theme_line(score, track, bars, start, beat, synth, gain_db=0.0, shape=None, legato=0.15):
@@ -310,8 +371,8 @@ class Score:
             u1 = np.clip((t - a0) / (top - a0), 0, 1)
             u2 = np.clip((t - top) / (now - top), 0, 1)
             return np.where(t <= top, r1 ** u1, r1 * (r2 / r1) ** u2)
-        # silent from the clouds (the ascent above them, orbit, the Moon) until the dissolve from
-        # the Moon to night Earth (shots/apollo.ts), where it comes back from far away
+        # silent from the clouds (the ascent above them, orbit, the Moon) until the camera tilts
+        # towards Earth (shots/apollo.ts), where it comes back from far away
         ne0 = B('nightearth').start
         back = ne0 - 1.2
         quiet = (c('clouds') - 0.05, back - 0.05)
@@ -366,6 +427,9 @@ class Score:
         for dt, note, vel in ((4.0, 'A3', 0.36), (8.0, 'E4', 0.33), (11.0, 'C4', 0.30)):
             t = P.start + dt
             self.put(self.piano, t, ins.piano(note, dur=min(6.0, stop - t), vel=vel, tone=0.55), -1)
+            # The luminous shells carry a high overtone of each piano attack.
+            self.put(self.glass, t, ins.glass(up([note], 2)[0], 1.5, attack=0.65, release=1.9,
+                                               vel=0.43, seed=int(dt)), -5, pan=-0.36 if dt == 8 else 0.36)
         d = stop - rs
         self.sec('riser')
         self.put(self.sfx, rs, ins.riser(d, 180.0, 7000.0, q=1.6, vel=0.9, curve=2.2, seed=1), -10)
@@ -648,7 +712,8 @@ class Score:
         self.orbit(ret + 0.3, mid, ['Bb4', 'D5', 'F5', 'C6', 'F5', 'D5'], 0.3, 0.55, rate=6.0, seed=2)
         self.orbit(mid, born - 0.05, ['C5', 'F5', 'G5', 'C6', 'G5', 'F5'], 0.45, 0.7, rate=7.0, seed=3)
         self.put(self.glass, ret + 0.4, ins.shimmer(born - ret + 1.5, 'F6', 10.0, 3.0, 9, 0.5, seed=3), -3)
-        self.put(self.sfx, born - 1.6, ins.reverse_swell(1.6, 1.0, 0.8, seed=6), -13)
+        disk = self.B('accretion').start
+        self.put(self.sfx, disk, ins.reverse_swell(born - disk, 1.0, 0.8, seed=6), -13)
         # years later, the Moon: C add9, theme bars 3-4 in the bells; the held D resolves to the oceans' E
         end = O.start + 1.2
         self.put(self.strings, born, ins.strings(['C3', 'G3', 'E4', 'G4', 'D5'], end - born, attack=0.6, release=2.0,
@@ -668,7 +733,7 @@ class Score:
             self.put(self.pluck, t + r.normal(0, 0.004), x, -4, pan=0.7 * math.sin(2 * math.pi * (t - t0) / 1.6))
 
     def oceans(self):
-        """112-120: calm; rain from rainStart; warm pads."""
+        """First seas. The melody stays calm through a passing thunderstorm."""
         O, L, rain = self.B('oceans'), self.B('life'), self.cue('rainStart')
         if not self.want(O.start, L.start + 4):
             return
@@ -679,8 +744,17 @@ class Score:
                          O.end + 0.5, attack=2.5, release=2.5, gain_db=-9, bright=3500, seed=280)
         theme_line(self, self.piano_far, [1, 2], O.start, O.dur / 8.0,
                    lambda n, d, k: ins.piano(n, dur=d + 0.8, vel=0.34, tone=0.5), -3)
-        self.put(self.amb, rain, ins.rain(L.start + 5.0 - rain, 1.0, 0.6, seed=1), -8,
-                 shape=[(rain, -6), (rain + 2, 0), (L.start, 0), (L.start + 5.0, -30)])
+        # Rain is already in the distance. Bring the wave up to the lens, then
+        # close the top of the spectrum as we go below the surface.
+        self.put(self.amb, rain, ins.rain(L.start + 0.85 - rain, 1.0, 0.6, seed=1), -10,
+                 shape=[(rain, -5), (rain + 2, 0), (L.start - 1, -1), (L.start + 0.52, -24)])
+        self.put(self.amb, O.start, surf(O.dur, 2.98), -14)
+        strike = self.cue('thunder') + 0.29
+        self.put(self.sfx, strike, thunder(4.45), -6)
+        under = L.start - 1.12
+        plunge = ins.wind(5.6, 0.85, vel=0.67, seed=292)
+        cutoff = env_points([(0, 4600), (0.66, 3500), (1.45, 237), (5.6, 164)], plunge.shape[1])
+        self.put(self.amb, under, flt.sweep(plunge, 'lowpass', cutoff, 1.35, block=128), -8)
 
     def life(self):
         """120-134 (+ snowball): the life motif, plucked 16th arpeggios over
@@ -751,6 +825,11 @@ class Score:
         if not self.want(C.start, Ld.end):
             return
         self.sec('cambrian')
+        # Follow the predator across the stereo field, then break the surface
+        # just ahead of the cello. The second wave recedes under the fins.
+        self.put(self.sfx, C.start + 0.58, ins.whoosh(7.0, 92, 420, peak=0.55, pan_from=0.84,
+                                                     pan_to=-0.84, q=0.78, seed=319), -14)
+        self.put(self.amb, Ld.start - 2.8, surf(Ld.end - Ld.start + 2.8, 2.8), -15)
         chords = [(t, LIFE[i % 4]) for i, t in enumerate(grid(C.start, Ld.end, 2.0))]
         accents = [1.0, 0.62, 0.78, 0.62, 0.9, 0.62, 0.78, 0.62]
         mar = {'C': ['E4', 'G4', 'C5'], 'G/B': ['D4', 'G4', 'B4'], 'Am': ['C4', 'E4', 'A4'], 'F': ['C4', 'F4', 'A4']}
@@ -863,6 +942,13 @@ class Score:
                    lambda n, d, k: ins.strings([n], d, attack=0.4, release=1.2, voices=4, vibrato=12, bright=4000,
                                                seed=365 + k), -9)
 
+    def gaze(self, cue: str, level: float):
+        """In both close-ups the glass harmonica plays the second bar of the
+        theme an octave above the piano."""
+        theme_line(self, self.glass, [2], self.cue(cue), 1.0,
+                   lambda note, d, k: ins.glass(up([note])[0], d, attack=0.46, release=1.3,
+                                                vel=0.56, seed=374 + k), gain_db=level)
+
     def humans(self):
         """172-186: solo piano (theme bars 1-2), fire from 'fire'; caves:
         breathy pad and soft taps."""
@@ -872,11 +958,15 @@ class Score:
         self.sec('humans')
         for t, note, d in theme_events([1, 2], H.start):
             self.put(self.piano, t, ins.piano(note, dur=d + 0.6, vel=0.42, tone=0.5), 0)
-        for dt, chord in ((0.0, ['A2', 'E3', 'A3']), (4.0, ['F2', 'C3', 'A3'])):
+        look = self.cue('lookUp')
+        for at, chord in ((H.start, ['A2', 'E3', 'A3']), (look, ['F2', 'C3', 'A3'])):
             for k, note in enumerate(chord):
-                self.put(self.piano, H.start + dt + 0.07 * k, ins.piano(note, dur=4.2, vel=0.3, tone=0.5), -2)
+                self.put(self.piano, at + 0.07 * k, ins.piano(note, dur=4.2, vel=0.3, tone=0.5), -2)
         self.put(self.amb, fire, ins.fire(Cv.end + 1.5 - fire, 0.8, 0.5, seed=1), -8,
-                 shape=[(fire, -8), (fire + 2, 0), (Cv.end - 1, 0), (Cv.end + 1.5, -24)])
+                 shape=[(fire, -8), (fire + 2, 0), (look, -9), (Cv.start - 0.5, -9),
+                        (Cv.start + 0.55, 0), (Cv.end - 1, 0), (Cv.end + 1.5, -24)])
+        self.put(self.amb, look - 0.68, intake(), -7)
+        self.gaze('lookUp', -3)
         # caves
         self.sec('caves')
         self.put(self.pad, Cv.start, ins.breath_pad(['C4', 'E4', 'G4'], 3.0, attack=1.2, release=1.5, vel=0.7, seed=1), 0)
@@ -983,9 +1073,13 @@ class Score:
             if t >= full and i % 2 == 0:
                 self.put(self.perc, t, self.cached(('ctaiko', vt), lambda: ins.taiko(vt, 1.0, seed=5)), -6)
 
-        # an accent on every age: taiko (+ low taiko once monumental), boom, brass and string stabs
+        # Full ensemble on the wide reveals. Keep the attacks on the two details
+        # small enough to hear the reed and the platen through the strings.
         for k, t in enumerate(mont):
             ch = ages[k % len(ages)]
+            if t in (writing, printing):
+                self.put(self.mallet, t, ins.pluck(TRIAD[ch][0], 1.2, 0.72, bright=0.42, seed=k), -1)
+                continue
             v = 0.7 + 0.3 * k / (len(mont) - 1)
             self.put(self.perc, t, ins.taiko(v, 1.15, seed=10 + k), -2 if t >= pyramids else -6)
             if t >= pyramids:
@@ -1020,29 +1114,23 @@ class Score:
                 x = self.cached(('anvil', i % 3), lambda: ins.bell(['E5', 'B4', 'G5'][i % 3], 0.9, 0.55, 'church',
                                                                    fm=0.8, seed=i % 3))
                 self.put(self.mallet, t, x, -9, pan=0.45 if i % 8 == 1 else -0.45)
-        # the scenes' own sounds, on their pictures. The civilization is one tracking shot through
-        # ten painted tableaux (shots/civilization.ts); the animation in shaders/civ-*.glsl runs on
-        # film time, so these follow its formulas.
+        # The animation in the tableaux runs on film time. Follow its formulas.
         # The reed presses into the clay when cos(13 t) = -1 (civ-writing.glsl), every 0.48 s.
         n0 = math.ceil((writing - 0.2) * 13.0 / math.pi / 2.0 - 0.5)
         for k in range(6):
             tt = (2 * (n0 + k) + 1) * math.pi / 13.0
-            if writing - 0.15 <= tt <= pyramids - 0.35:
-                self.put(self.perc, tt, ins.tap(0.55, 360.0 + 20.0 * (k % 3), seed=k), -9, pan=0.1)
+            if writing <= tt <= pyramids - 0.12:
+                self.put(self.perc, tt, ins.tap(0.55, 360.0 + 20.0 * (k % 3), seed=k), -6, pan=-0.12 + 0.05 * k)
         # The platen of the press comes down when cos(2.2 t) = -1 (civ-mainz.glsl).
         pt = (2 * math.ceil((printing - 0.1) * 2.2 / math.pi / 2.0 - 0.5) + 1) * math.pi / 2.2
         if pt < industry - 0.3:
             self.put(self.perc, pt, ins.drum(88.0, 0.8, decay=0.14, drop=0.1, noise=0.6, noise_lp=1800.0, seed=11), -8,
                      pan=0.45)
-        # Each age is wiped in by something passing close to the lens, right to left, just before its
-        # card (the atom arrives on its flash instead).
-        for k, t in enumerate(mont):
-            if k == 0 or k == 8:
-                continue
-            w = 0.8 - (k - 1) * (0.25 / 8.0)
-            seam = t - 0.15
-            self.put(self.sfx, seam - w * 0.55, ins.whoosh(w * 0.9, 180.0, 2600.0 + 200.0 * k, 0.55, 0.7, -0.7, vel=0.9,
-                                                          seed=90 + k), -12.5 + 0.5 * k)
+        # Just one foreground crossing, the palm at the edge of Uruk.
+        self.put(self.sfx, mont[1] - 0.59, ins.whoosh(0.72, 180, 2700, 0.55, 0.7, -0.7, vel=0.8, seed=91), -15)
+        self.put(self.amb, pyramids - 0.42, ins.wind(mont[4]-pyramids+0.66, 0.71, vel=0.7, seed=56), -13)
+        # The rustle of paper carries the press into the engine's steam.
+        self.put(self.amb, printing+0.15, ins.wind(industry-printing, 1.3, vel=0.59, seed=18), -14)
         self.put(self.sfx, industry + 0.05, ins.steam_whistle(1.3, ('C5', 'E5'), 0.9, seed=1), -11, pan=0.3)
         for i, t in enumerate(ticks):
             if industry <= t < flight:
@@ -1065,7 +1153,7 @@ class Score:
             t = ne.start + 1.5 * k
             ch = CYCLE[k % 4]
             self.put(self.brass, t, ins.brass(TRIAD[ch] + up(TRIAD[ch][:1]), 1.5, attack=0.06, release=0.3, vel=1.0,
-                                              bright=1.2, seed=90 + k), [-7, -3, 0][k - 1])
+                                              bright=1.2, seed=90 + k), [-7, -3.5, -1.5][k - 1])
             self.put(self.perc, t, ins.taiko(1.0, 1.4, seed=30 + k), [-8, -5, -2][k - 1])
         self.put(self.sfx, ne.start + 2.0, ins.riser(now - ne.start - 2.0, 200.0, 9000.0, q=1.4, vel=1.0, seed=6), -9)
         self.put(self.sfx, ne.start + 2.0, ins.shepard(now - ne.start - 2.0, 0.4, 1.6, vel=1.0, seed=2), -9)
@@ -1249,9 +1337,19 @@ class Score:
         """Mars and drift: hopeful Lydian A major, slow arpeggios and the theme turned
         major; hot Earth: warm drone with a creeping b6."""
         Ma, Dr, He, R = self.B('mars'), self.B('drift'), self.B('hotearth'), self.B('redgiant')
-        if not self.want(Ma.start, R.start):
+        resume = self.cue('resumeTick')
+        if not self.want(resume-0.5, R.start):
             return
         self.sec('future')
+        # Let the last piano fifth from Now hang in the air on the ridge.
+        # Foot contacts fall at successive extrema of the leg swing in mars.glsl.
+        self.put(self.amb, resume-0.5, ins.wind(Dr.start-resume+0.75, 0.68, vel=0.8, seed=270), -12)
+        for k in range(7):
+            step = (k + 0.5) * math.pi / 2.36
+            self.put(self.amb, resume + step, grit(k), -11.0 - 0.75*k, pan=-0.07 - 0.043*k)
+        for k, note in enumerate(('A4', 'E5')):
+            self.put(self.glass, resume + 1.47*k, ins.glass(note, 3.4, attack=1.35, release=1.95,
+                                                           vel=0.53, seed=551+k), -5, pan=0.24-0.5*k)
         s = Ma.start
         steps = [(s, 'A2', ['E3', 'B3', 'C#4', 'E4']), (s + 4, 'A2', ['F#3', 'B3', 'D#4', 'F#4']),
                  (Dr.start, 'D3', ['F#3', 'A3', 'C#4', 'E4']), (Dr.start + 3, 'E2', ['B3', 'E4', 'A4'])]
@@ -1274,6 +1372,11 @@ class Score:
         theme_line(self, self.lead, [1, 2], s, (Dr.start - s) / 8.0,
                    lambda n, d, k: ins.strings([lyd.get(n, n)], d, attack=0.35, release=1.2, voices=5, vibrato=12,
                                                bright=4600, seed=540 + k), -5)
+        # When the old seabed returns the same wave breaks again. Strip away
+        # the low end on the retreat, leaving only wind on the salt.
+        wash = surf(He.dur, 2.98)
+        edge = env_points([(0, 52), (1.6, 81), (4.3, 1560), (He.dur, 4400)], wash.shape[1])
+        self.put(self.amb, He.start, flt.sweep(wash, 'highpass', edge, 0.73, block=128), -13)
         # hot Earth
         self.put(self.organ, He.start - 0.5, ins.organ(['A2', 'E3'], He.dur + 1.0, 'drone', attack=2.0, release=1.5,
                                                        seed=530), -5)
@@ -1374,6 +1477,12 @@ class Score:
                                                      vel=1.0), -2)
         self.put(self.choir, Bh.start, ins.choir(['A2', 'Bb2', 'E3'], Bh.dur, 'u', attack=3.0, release=3.0, voices=4,
                                                  detune=30.0, drift=22.0, vibrato=6.0, seed=820), -6)
+        # Split the upper partials across the stereo field as the camera banks.
+        # The bass remains down the middle even on headphones.
+        for i, tone in enumerate(('A2', 'E3')):
+            self.put(self.pad, Bh.start + i * 0.6, ins.drone([tone], Bh.dur-0.6*i, attack=2.75, release=1.6,
+                                                            beat=0.37+0.19*i, vel=0.82, seed=822+i),
+                     -8-2*i, pan=0.64-1.28*i)
         # evaporation
         self.sec('evaporation')
         self.put(self.glass, Ev.start, ins.shimmer(lf - Ev.start + 0.4, 'A6', 10.0, 7.0, 9, 0.5, seed=6), -4)
@@ -1393,6 +1502,7 @@ class Score:
         if not self.want(Ep.start, Ep.end):
             return
         self.sec('epilogue')
+        self.gaze('lookBack', -2)
         ts = pc - 12.0                          # theme bars 1-3 end exactly on the Picardy chord
         fade = [(pc, 0), (ft, -1.5), (fin - 0.3, -30), (Ep.end, -60)]
         steps = [(Ep.start, 'A2', ['A3', 'C4', 'E4']), (ts + 4, 'F2', ['A3', 'C4', 'E4']), (ts + 8, 'C3', ['G3', 'C4', 'E4']),

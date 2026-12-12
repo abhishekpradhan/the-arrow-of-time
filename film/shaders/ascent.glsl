@@ -50,12 +50,14 @@ float smoothCells(vec2 p) {
 float deckTop(vec2 x, float lod) {
   vec2 w = vec2(fbm(x * 0.06 + 3.1, 3), fbm(x * 0.06 + 8.3, 3)) - 0.5;
   vec2 p = x * 0.8 + w * 5.0;
-  float rolls = 0.5 + 0.5 * sin(dot(x, vec2(0.55, 0.9)) + 3.0 * w.x);
+  // At altitude the repeating rolls of the deck would read as stripes.
+  // Break them into banks of cloud that retain relief in the distance.
+  float rolls = clamp(0.54 + 0.55*gfbm(x*vec2(0.18,0.24) + w*2.6, 4), 0., 1.);
   float heads = mix(1.0 - smoothstep(-0.55, 0.55, smoothCells(p)), 0.5, lod);
   float heads2 = mix(1.0 - smoothstep(-0.55, 0.55, smoothCells(p * 2.3 + 7.0)), 0.5, lod);
   float lumps = mix(fbm(p * 3.0 + 4.0, 3), 0.5, lod);
   float raft = max(smoothstep(0.38, 0.6, fbm(x * 0.04 + 17.0, 4)), smoothstep(22.0, 9.0, length(x)));
-  float top = 0.18 + 0.22 * rolls + 0.38 * heads + 0.16 * heads2 + 0.12 * (lumps - 0.5);
+  float top = 0.13 + 0.29 * rolls + 0.36 * heads + 0.16 * heads2 + 0.12 * (lumps - 0.5);
   return top * raft;
 }
 

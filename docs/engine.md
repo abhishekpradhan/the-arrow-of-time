@@ -26,6 +26,12 @@ and `render(ctx, state)`. The context carries the engine (`c.e`), the GL context
 shot-local, `c.time` film time, `c.p` progress), the frame size and the target to draw into, plus
 `c.fullscreen(program, uniforms)`.
 
+The engine clips the shutter interval at hard cuts. A frame on the cut samples only
+the incoming shot, with the full number of subpixel samples. Dissolves still sample both
+shots. For internal edits, pass an array of global seconds in `Shot.cuts`, as in
+[`civilization.ts`](../film/shots/civilization.ts). Leave continuous moves such as the
+palm crossing out of this array.
+
 Uniforms are typed by reflection (`Program.set`): pass numbers, arrays (flat), `Vec3`s, matrices,
 textures or render targets. Unknown names are ignored silently, so a misspelt uniform just does
 nothing.

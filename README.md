@@ -4,8 +4,8 @@
 
 **The history and future of everything, from the first instant to the last.**
 
-A six-minute film made entirely in code: every frame is rendered by shaders in a small WebGL2
-engine, and every note of the score is synthesized in Python.
+A six-minute film made entirely in code. A small WebGL2 engine renders every frame
+in 2.39:1, and a Python synthesizer plays every note of the score.
 
 [![CI](https://github.com/abhishekpradhan/the-arrow-of-time/actions/workflows/ci.yml/badge.svg)](https://github.com/abhishekpradhan/the-arrow-of-time/actions/workflows/ci.yml)
 [![Film: CC BY 4.0](https://img.shields.io/badge/film-CC%20BY%204.0-lightgrey.svg)](film/LICENSE.md)
@@ -21,23 +21,23 @@ engine, and every note of the score is synthesized in Python.
 
 ## The film
 
-Time has one direction. The film follows it from the Big Bang to the heat death of the
-universe, paced by a ticking clock: it falls silent in the Big Bang, accelerates through human
-history, stops dead at **Now**, then resumes and slows as the stars die, until its last tick.
+A wave breaks under a young Moon. Billions of years later we stand on the same spot, on dry
+salt. The film follows time from the first light to the last. Its clock accelerates through
+human history, stops dead at **Now**, then resumes and slows as the stars die.
 
 | Time | Chapter | |
 | --- | --- | --- |
-| 0:00 | Prologue | "Everything that has ever happened…": each tick of the clock sends a ring of light through the dark, until everything falls into a single point |
+| 0:00 | Prologue | “Some of the light reaching us tonight…” A pulse travels through the dust on each tick. |
 | 0:20 | The Universe | the Big Bang, inflation, the first elements, first light |
 | 0:50 | Cosmic Dawn | the dark ages, the first stars, galaxies, the Milky Way |
-| 1:20 | The Sun and Earth | a collapsing nebula, the young Sun, a molten Earth, the impact that makes the Moon, the first oceans |
-| 2:00 | Life | hydrothermal vents and the first cells, the Great Oxidation, Snowball Earth, the Cambrian seas, onto land, the dinosaurs, the asteroid |
-| 2:46 | Humanity | mammals at dawn, the first people at dusk on the savanna, hand stencils in a cave |
-| 3:06 | Civilization | twelve thousand years as one day: the first harvest, Uruk, cuneiform, Giza, Athens, Gutenberg's press, the railway, the Wright Flyer, Trinity |
-| 3:31 | The Space Race | the R-7 lifting Sputnik through the clouds into an orbital sunrise; Apollo 11 on the Sea of Tranquility, and Armstrong's own voice; the Earth at night |
+| 1:20 | The Sun and Earth | a collapsing nebula, the young Sun, a molten Earth, a possible Moon-forming impact, early oceans |
+| 2:00 | Life | microbes at a vent, oxygen rising from microbial mats, tropical ice, Anomalocaris, Tiktaalik, T. rex, Chicxulub |
+| 2:46 | Humanity | mammals at dawn, a meteor reflected in a human eye, two hand stencils by torchlight |
+| 3:06 | Civilization | from a grain harvest to Trinity, with close-ups of wet clay and a hand-coloured Bible |
+| 3:31 | The Space Race | Sputnik at sunrise, Armstrong’s voice on the Moon, city lights under the aurora |
 | 4:12 | Now | the pale blue dot, and silence |
-| 4:20 | The Future | new worlds, drifting constellations, the oceans boil away, the red giant, the white dwarf, the Milky Way and Andromeda |
-| 5:06 | The End | the last stars, the black hole era, evaporation, the end of time |
+| 4:20 | The Future | two travellers on Mars, drifting constellations, the last ocean, the red giant, the white dwarf, a possible merger of the Milky Way and Andromeda |
+| 5:06 | The End | the last stars, a black hole, Hawking’s prediction, a possible future in darkness |
 | 5:40 | Epilogue | "That moment is now." |
 
 ## How it was made
@@ -45,11 +45,13 @@ history, stops dead at **Now**, then resumes and slows as the stars die, until i
 - **Everything is code.** No footage, stock or samples: ray-marched volumes, a geodesic ray tracer
   for the black hole, particle sprites and painted silhouettes make every frame, and a small synthesizer makes every sound. The one recording is
   NASA's own, of Neil Armstrong calling Houston from Tranquility Base.
-- **Real science and history where it counts.** The Moon forms in a smoothed-particle
-  hydrodynamics simulation run for the film (SWIFT, 61,139 particles). Today's Earth comes from
+  The [city layers](assets/cities/README.md) are built in Blender from Python-generated
+  meshes. They ship with the film so rendering only requires the usual toolchain.
+- **[Science and history](docs/science-and-history.md).** A smoothed-particle hydrodynamics
+  simulation follows the first day of a proposed Moon-forming impact (SWIFT, 61,139 particles). Today's Earth comes from
   Natural Earth maps, and the Big Dipper drifts on its Hipparcos proper motions. The rocket under
-  the 1957 card is the R-7 that carried Sputnik, and Eagle comes down under a Sun ten degrees up,
-  as it did on 20 July 1969.
+  the 1957 card is the R-7 that carried Sputnik, and Eagle descends with the Sun 10.7° above
+  the horizon, as on 20 July 1969.
 - **One source of timing.** [`film/timeline.json`](film/timeline.json) holds the script, the
   captions and every cue. The shots, the captions and the score all read it, so moving a beat moves
   the picture, the text and the music together.

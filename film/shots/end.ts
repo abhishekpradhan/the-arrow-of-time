@@ -18,6 +18,7 @@ import {
 } from '@engine';
 import type { Look } from '@engine';
 import { beat, cues, scratch, span, timeline } from '../lib';
+import { gaze, glint, returnDissolve } from './gaze';
 
 const COPY_ADD = `
 in vec2 vUv; out vec4 fragColor;
@@ -40,14 +41,14 @@ const MERGER = {
   /** First separation, closing speed, sideways speed of the cores. */
   sep: 5.6, vr: 0.4, vt: 0.38,
   /** Dynamical friction: strength and range. */
-  drag: 0.4, dragRange: 0.7,
+  drag: 0.4, dragRange: 0.7, innerDrag: 2.55,
   /** Softening of the cores for the particles (wide, so inner orbits stay slow enough to key frame). */
   soft: 0.3,
   frames: 96, sub: 5, dt: 0.05,
   stars: 60000, dust: 14000, bulge: 5200,
   /** Simulation times: the shot's first frame, the first pass, the collision proper (the
    *  second pericentre, when the gas of both disks is squeezed into new stars), the last frame. */
-  t0: 2.0, tPass: 7.9, tHit: 16.4, t1: 23.5,
+  t0: 2.0, tPass: 7.7, tHit: 16.4, t1: 23.5,
   /** When the spiral arms are at their drawn pitch (they are material arms, so they wind up). */
   tArms: 5.5,
   /** Positions are stored as int16 (world units * Q). */
@@ -122,11 +123,11 @@ function mergerData(): MergerData {
     const inArm = smoothstep(0.18, 0.42, rr / R[k]);
     let a: number, T: number, b: number, size: number, young = 0;
     // Old and yellow towards the centre, young and blue in the outer arms.
-    const old = 0.94 - 0.56 * smoothstep(0.12, 0.6, rr / R[k]);
+    const old = 0.94 - (k === 0 ? 0.69 : 0.40) * smoothstep(0.12, 0.6, rr / R[k]);
     if (kind < old) {
       // The old disk: yellow, everywhere, a little denser in the arms.
       a = r.next() < 0.4 * inArm ? armAngle(k, r.int(0, 1), rr) + (r.gauss() * 0.3) / Math.sqrt(rr) : anyAngle(k, rr);
-      T = r.range(3700, 5600);
+      T = r.range(3600, 5700) - k * 450;
       b = r.range(0.008, 0.026) * (0.5 + Math.pow(r.next(), 6) * 3.5);
       size = r.range(0.0035, 0.006);
     } else if (kind < old + (1 - old) * 0.975) {
@@ -174,7 +175,7 @@ function mergerData(): MergerData {
     const d = r.onSphere();
     const p = tilted(k, d[0] * rr, d[1] * rr * 0.55, d[2] * rr);
     bulge.position.set(p, i * 3);
-    const c = blackbody(r.range(3300, 4500));
+    const c = blackbody(r.range(3600, 5200) - k * 550);
     const b = point ? r.range(0.02, 0.08) * (0.3 + Math.pow(r.next(), 4) * 1.5) : 0.004;
     bulge.color.set([c[0] * b, c[1] * b, c[2] * b], i * 3);
     bulge.size[i] = point ? r.range(0.0045, 0.007) : r.range(0.02, 0.05) * R[k];
@@ -214,7 +215,10 @@ function simulateMerger(d: MergerData): MergerSim {
       const dx = cp[1][0] - cp[0][0], dy = cp[1][1] - cp[0][1], dz = cp[1][2] - cp[0][2];
       const dist = Math.hypot(dx, dy, dz);
       const inv = 1 / Math.pow(dist * dist + 0.2, 1.5);
-      const drag = MERGER.drag * Math.exp(-dist / MERGER.dragRange);
+      // Increase the damping when the dense inner disks overlap on the return
+      // passage. This is a schematic bound encounter, not a fitted orbit.
+      const friction = MERGER.drag + MERGER.innerDrag * (1 - smoothstep(0.55, 1.12, dist));
+      const drag = friction * Math.exp(-dist / MERGER.dragRange);
       const dd = [dx, dy, dz];
       const cm = [0, 1, 2].map((j) => (cv[0][j] * M[0] + cv[1][j] * M[1]) / (M[0] + M[1]));
       for (let k = 0; k < 2; k++) {
@@ -318,9 +322,9 @@ interface MergerState {
 
 function merger(): Shot<MergerState> {
   const b = beat('merger');
-  const sp = span('merger', { dIn: 1.0, dOut: 1.0 });
+  const sp = span('merger', { dIn: 0, dOut: 1.0 });
   /** Simulation time at a film time: quick to the first pass, slow while the tails unfurl. */
-  const simT = (time: number) => spline(time, [[sp.start, MERGER.t0], [b.start + 1.5, MERGER.tPass], [b.start + 5.7, MERGER.tHit], [sp.end, MERGER.t1]]);
+  const simT = (time: number) => spline(time, [[sp.start, MERGER.t0], [b.start + 1.96, MERGER.tPass], [b.start + 5.32, MERGER.tHit], [sp.end, MERGER.t1]]);
   return {
     ...sp,
     // The stars cross tens of pixels a frame at the close passes: without blur they would strobe.
@@ -425,11 +429,12 @@ function merger(): Shot<MergerState> {
       const t = c.time - b.start;
       const az = 0.45 + t * 0.05;
       const el = keys(t, [[-1, 0.66], [9, 0.8, 'inOutSine']]);
-      const dist = keys(t, [[-1, 8.2], [3.5, 6.9, 'inOutSine'], [9, 6.2, 'inOutSine']]);
+      const dist = keys(t, [[-1, 9.85], [3.5, 7.85, 'inOutSine'], [9, 5.2, 'inOutSine']]);
+      const settle = prog(t, 5.15, 8.5, 'inOutSine');
       s.cam.set({
         pos: [Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist],
         target: [0, 0, 0],
-      }).pan(-0.05 * dist, 0.008 * dist);
+      }).pan((-0.144 + settle * 0.13) * dist, (1 - settle) * 0.014 * dist);
 
       const u = { uMid: mid, uBurst: burst, uCoreA: cA, uCoreB: cB, uBurstT: burstT };
       // Glow: the stars drawn wide and faint at half resolution (twice, at two widths), with
@@ -566,7 +571,7 @@ function lastStars(): Shot<{ stars: Sprites; cam: Camera }> {
 function blackHoles(): Shot<{ cam: Camera }> {
   const b0 = beat('blackholes'), b1 = beat('evaporation');
   const lf = cues.lastFlash;
-  /** The hole begins to shrink a moment after the caption says so. */
+  /** Start the final, time-compressed evaporation as the disc drains. */
   const T_EVAP = b1.start;
   return {
     id: 'blackholes',
@@ -577,13 +582,18 @@ function blackHoles(): Shot<{ cam: Camera }> {
     setup: () => ({ cam: new Camera({ fov: 36 }) }),
     render(c, s) {
       const t = c.time - b0.start;
-      // A slow arc that climbs from almost edge-on: the far side of the disk, lifted over the
-      // shadow by the hole's gravity, opens as the camera rises, then a push in as the hole shrinks.
-      const az = -0.62 + t * 0.034;
-      const el = keys(t, [[-1, 0.075], [9, 0.18, 'inOutSine'], [16, 0.21, 'inOutSine']]);
-      const dist = keys(t, [[-1, 31], [8, 25.5], [13.5, 15, 'inOutSine'], [16, 13.5]]);
-      // Lowered a little so the hole sits above its caption.
-      s.cam.set({ pos: [Math.sin(az) * dist * Math.cos(el), dist * Math.sin(el), Math.cos(az) * dist * Math.cos(el)], target: [0, 0, 0] }).pan(0, -0.05 * dist);
+      // Catch the approaching side of the disc edge-on, then bank and climb.
+      // The centre of the shadow settles onto the final point of light as the gas drains.
+      const az = -0.62 + t * 0.041;
+      const el = keys(t, [[-1, 0.028], [8.5, 0.285, 'inOutSine'], [16, 0.21, 'inOutSine']]);
+      const dist = keys(t, [[-1, 22.4], [6, 16.8, 'inOutSine'], [11, 21.5, 'inOutSine'], [16, 14, 'inOutSine']]);
+      const roll = keys(t, [[-1, -0.33], [8, -0.07, 'inOutSine'], [13, 0, 'inOutSine']]);
+      const x = keys(t, [[-1, -0.23], [4, -0.15], [9.3, 0, 'inOutSine']]);
+      const y = keys(t, [[-1, 0.024], [6, -0.005], [9, -0.05, 'inOutSine'], [13, 0, 'inOutSine']]);
+      s.cam.set({
+        pos: [Math.sin(az) * dist * Math.cos(el), dist * Math.sin(el), Math.cos(az) * dist * Math.cos(el)],
+        target: [0, 0, 0], roll,
+      }).pan(x*dist, y*dist);
       // Evaporation: a hole radiates as 1/M^2, so its mass (and radius) falls as the cube root
       // of the time it has left, slowly for almost all of its life and then all at once, while
       // its temperature (1/M) and brightness run away.
@@ -593,12 +603,12 @@ function blackHoles(): Shot<{ cam: Camera }> {
       const age = c.time - lf;
       c.fullscreen(c.e.program('#include <arrow-of-time/blackhole-trace>', 'blackhole'), {
         ...s.cam.uniforms(),
-        uRs: gone ? 0 : Math.max(Math.pow(left, 0.4), 0.02),
+        uRs: gone ? 0 : Math.max(Math.cbrt(left), 0.02),
         // The disk starves: with nothing left to fall in it drains from the outside, cools and goes out.
         uDisk: keys(c.time, [[b0.start + 5.5, 1.0], [b1.start + 1.8, 0.0, 'inOutSine']]),
         uDiskOut: keys(c.time, [[b0.start + 4.2, 13.5], [b1.start + 1.5, 3.4, 'inOutSine']]),
         uDiskHeat: keys(c.time, [[b0.start + 4.5, 1.0], [b1.start + 1.5, 0.5, 'inOutSine']]),
-        uDiskT: 0.5 * (t + 40),
+        uDiskT: 0.74 * (t + 40),
         uDoppler: 0.9,
         uHawking: gone || c.time < T_EVAP ? 0 : 0.085 * Math.pow(hot, 0.85) * prog(c.time, T_EVAP + 0.2, T_EVAP + 1.6, 'inOutSine'),
         uHawkT: Math.min(1500 * Math.pow(hot, 0.55), 20000),
@@ -633,21 +643,20 @@ function heatDeath(): Shot<{ photons: Sprites; cam: Camera }> {
     id: 'heatdeath',
     // In under the end of the flash, so its light is seen to thin out into the dark.
     start: b.start - 2.0,
-    end: b.end + 0.75,
+    end: b.end,
     fadeIn: 1.6,
-    fadeOut: 1.5,
     setup(e) {
       const r = rng(331);
-      const n = 1100;
+      const n = 1850;
       const d = allocSprites(n);
       for (let i = 0; i < n; i++) {
         const dir = r.onSphere();
         const rad = 2.5 + Math.pow(r.next(), 0.6) * 7.5;
         d.position.set([dir[0] * rad, dir[1] * rad * 0.8, dir[2] * rad], i * 3);
-        const m = 0.05 + Math.pow(r.next(), 5) * 0.5;
+        const m = 0.095 + Math.pow(r.next(), 4) * 1.25;
         d.color.set([m, m, m], i * 3);
-        d.size[i] = 0.007;
-        d.extra!.set([r.range(3.6, 8.2), 0, r.next(), 0], i * 4);
+        d.size[i] = 0.011;
+        d.extra!.set([r.range(3.8, cues.lastTick - cues.lastFlash - 0.28), 0, r.next(), 0], i * 4);
       }
       return { photons: new Sprites(e, d, { animate: PHOTON_ANIMATE, minPixels: 0.8 }), cam: new Camera({ fov: 40 }) };
     },
@@ -699,7 +708,10 @@ void main() {
 function epilogue(): Shot<{ cam: Camera; sky: Sprites }> {
   const e = beat('epilogue');
   return {
-    ...span('epilogue', { dIn: 1.5, dOut: 0 }),
+    id: 'epilogue',
+    start: cues.picardy - returnDissolve,
+    fadeIn: returnDissolve,
+    end: e.end,
     setup(en) {
       return { cam: new Camera({ fov: 32 }), sky: new Sprites(en, starSphere(rng(296), { count: 7000, brightness: 0.1 })) };
     },
@@ -718,7 +730,7 @@ function epilogue(): Shot<{ cam: Camera; sky: Sprites }> {
         uWarm: warm,
         uDot: prog(c.time, e.start + 6.5, e.start + 10.5, 'inOutSine') * out * (3.2 + 1.8 * warm),
         // Above the lines and the title, right of centre.
-        uDotPos: [0.19, 0.172],
+        uDotPos: [...glint],
       });
       c.gl.disable(c.gl.BLEND);
     },
@@ -726,7 +738,7 @@ function epilogue(): Shot<{ cam: Camera; sky: Sprites }> {
 }
 
 export function endShots(): Shot[] {
-  return [merger(), lastStars(), blackHoles(), heatDeath(), epilogue()];
+  return [merger(), lastStars(), blackHoles(), heatDeath(), gaze(true), epilogue()];
 }
 
 /**

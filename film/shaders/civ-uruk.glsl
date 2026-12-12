@@ -1,4 +1,4 @@
-// Cities, 4000 BCE: Uruk in the morning. The sun is up over the plain to the east; the White
+// Cities, c. 3200 BCE: Uruk in the morning. The sun is up over the plain to the east; the White
 // Temple on its high terrace catches it, whitewashed above a city of flat mud-brick roofs where
 // the hearths are smoking and date palms stand among the houses. A canal of the Euphrates runs
 // in front, mirror-still: men pole reed boats along it, and a man leads a laden donkey along the
@@ -8,77 +8,10 @@
 const float HY = -0.035;
 const vec3 INK = vec3(0.022, 0.016, 0.014);
 const vec3 BRICK = vec3(0.6, 0.46, 0.32);
-const vec3 WHITE = vec3(0.92, 0.9, 0.84);
+uniform sampler2D uCity;
 
 vec3 sunLight() { return mix(vec3(1.0, 0.6, 0.28), vec3(1.0, 0.85, 0.65), smoothstep(4.0, 20.0, uElev)) * 2.1; }
 vec3 skyLight() { return vec3(0.1, 0.13, 0.22); }
-
-// A flat-roofed block seen a little from the left: its front, its left side (in the sun) and
-// its roof. b = (centre x, ground y, half width, height). Returns coverage; col receives the lit
-// colour (unhazed).
-float block(vec2 q, vec4 b, vec3 alb, out vec3 c) {
-  float w = b.z, h = b.w;
-  vec2 o = vec2(-0.45 * w, 0.2 * w);            // the depth of the block, drawn obliquely
-  float front = sdBox(q - vec2(b.x, b.y + h * 0.5), vec2(w, h * 0.5));
-  float side = sdTriangle(q, vec2(b.x - w, b.y), vec2(b.x - w, b.y + h), vec2(b.x - w, b.y + h) + o);
-  side = min(side, sdTriangle(q, vec2(b.x - w, b.y), vec2(b.x - w, b.y + h) + o, vec2(b.x - w, b.y) + o));
-  float roof = sdTriangle(q, vec2(b.x - w, b.y + h), vec2(b.x + w, b.y + h), vec2(b.x + w, b.y + h) + o);
-  roof = min(roof, sdTriangle(q, vec2(b.x - w, b.y + h), vec2(b.x + w, b.y + h) + o, vec2(b.x - w, b.y + h) + o));
-  float d = min(front, min(side, roof));
-  vec3 L = sunLight(), S = skyLight();
-  c = alb * (S + L * 0.42);
-  if (side < front && side <= roof) c = alb * (S + L * 0.95);
-  if (roof < front && roof < side) c = alb * (S * 1.2 + L * 0.3);
-  // Dark doorways and small windows on the front.
-  float door = sdBox(q - vec2(b.x + w * 0.35, b.y + h * 0.18), vec2(w * 0.12, h * 0.18));
-  if (door < 0.0 && front < 0.0) c *= 0.25;
-  return cover(d, PX);
-}
-
-// The houses of one row: a block in each cell (or a gap), `s` their scale. Composites them
-// over col (hazed by fog) and returns the skyline height nearby (for smoke and shadows).
-void houses(inout vec3 col, vec2 q, float y0, float s, float row, float fog, vec3 air) {
-  float cellW = 0.07 * s;
-  float c0 = floor(q.x / cellW);
-  for (int j = 1; j >= -1; j--) {
-    float c = c0 + float(j);
-    vec4 h = hash42(vec2(c, row));
-    if (h.w < 0.18) continue;
-    vec4 b = vec4((c + 0.5) * cellW + (h.x - 0.5) * 0.3 * cellW, y0, (0.28 + 0.2 * h.y) * cellW, (0.35 + 0.45 * h.z) * cellW * 1.1);
-    vec3 bc;
-    float a = block(q, b, BRICK * (0.85 + 0.25 * h.x), bc);
-    col = mix(col, mix(bc, air, fog), a);
-  }
-}
-
-// The terrace of the White Temple: battered mud-brick walls with buttresses, and the temple on
-// top, whitewashed and niched. Centre x0, foot y0, scale s. Returns coverage; c the colour.
-float temple(vec2 q, float x0, float y0, float s, out vec3 c) {
-  vec2 r = (q - vec2(x0, y0)) / s;
-  float w = 0.5 - 0.12 * clamp(r.y / 0.22, 0.0, 1.0);
-  float terr = max(abs(r.x) - w, max(-r.y, r.y - 0.22));
-  float but = abs(fract(r.x * 14.0) - 0.5);
-  // Stair up the front, climbing to the left.
-  float stair = sdTriangle(r, vec2(0.12, 0.0), vec2(-0.12, 0.2), vec2(0.12, 0.2));
-  // The temple: a long hall with niched walls.
-  float hall = sdBox(r - vec2(0.02, 0.27), vec2(0.23, 0.05));
-  float niche = abs(fract(r.x * 22.0) - 0.5);
-  float d = min(min(terr, hall), max(stair, -r.y));
-  vec3 L = sunLight(), S = skyLight();
-  // The terrace's lit left face (the batter) and its front.
-  if (hall < terr) {
-    // The whitewashed hall: its front half-lit and striped by the shadows of its niches, its
-    // east end blazing, a band of shade under the eaves.
-    c = WHITE * (S * 0.9 + L * (0.36 + 0.22 * step(0.3, niche)));
-    if (r.x < -0.19) c = WHITE * (S + L * 1.05);
-    if (r.y > 0.305) c *= 0.7;
-  } else {
-    c = BRICK * (S + L * (0.38 + 0.1 * step(0.25, but)));
-    if (r.x < -w + 0.03) c = BRICK * (S + L * 0.9);
-    if (stair < 0.0 && r.y > 0.0) c = BRICK * (S + L * 0.6) * (0.85 + 0.15 * step(0.5, fract(r.y * 60.0)));
-  }
-  return cover(d * s, PX);
-}
 
 // A reed boat (a mashoof): long, slender, both ends curling up. Length s, facing +x.
 float reedBoat(vec2 q, float s) {
@@ -92,28 +25,22 @@ float reedBoat(vec2 q, float s) {
 
 // The whole city (layer coordinates q): for the view and, mirrored, for the canal.
 void city(inout vec3 col, vec2 q, vec3 air) {
-  // A low mound (the tell) under the city.
-  float tell = HY - 0.006 + 0.012 * exp(-pow((q.x - 0.15) / 0.6, 2.0));
-  fill(col, q.y - tell, PX, mix(BRICK * (skyLight() + sunLight() * 0.35), air, 0.3));
-  houses(col, q, tell, 0.7, 1.0, 0.22, air);
-  vec3 tc;
-  float a = temple(q, 0.2, tell, 0.5, tc);
-  col = mix(col, mix(tc, air, 0.08), a);
-  // Palms among the houses.
-  for (int i = 0; i < 7; i++) {
-    float fi = float(i);
-    float x = -0.7 + fi * 0.27 + 0.05 * sin(fi * 3.3);
-    if (abs(x - 0.2) < 0.26) continue;
-    float s = 0.07 + 0.02 * fract(fi * 0.61);
-    fill(col, sdDatePalm(q - vec2(x, tell - 0.002), uGTime, fi, s), PX, mix(INK, air, 0.3));
+  vec4 block = texture(uCity,vec2(0.5+q.x*0.5,0.5-1.5*q.y));
+  float plaster = 0.94 + 0.16*gfbm(q*vec2(176.,356.),3);
+  vec3 pigment = block.rgb*vec3(1.22,0.91,0.71)*plaster;
+  float fog = 0.03 + 0.09*smoothstep(0.0,0.21,q.y)+0.19*exp(-6.0*abs(q.x-uSun.x));
+  col = mix(col, mix(pigment,air,fog),block.a);
+  for (int i=0;i<16;i++){
+    float fi=float(i);
+    vec3 h=hash31(fi*47.0);
+    float x=-0.88+fi*0.114+0.085*h.x;
+    if(abs(x-0.17)<0.105) continue;
+    float size=0.049+0.091*h.y;
+    vec2 b=q-vec2(x,-0.043);
+    if(abs(b.x)>size) continue;
+    float palm=sdDatePalm(b,uGTime,fi,size);
+    fill(col,palm,PX,mix(INK,air,0.04+0.08*h.z));
   }
-  houses(col, q, tell - 0.012, 0.95, 2.0, 0.12, air);
-  // The city wall along the front, its towers every so often.
-  float wallY = tell - 0.02;
-  float tw = abs(fract(q.x / 0.16) - 0.5) * 0.16;
-  float wall = max(q.y - wallY - 0.018 - 0.012 * step(tw, 0.018), wallY - 0.03 - q.y);
-  vec3 wc = BRICK * (skyLight() + sunLight() * 0.45) * (0.9 + 0.1 * step(0.012, tw));
-  fill(col, wall, PX, mix(wc, air, 0.08));
 }
 
 vec3 scene(vec2 p) {
@@ -147,8 +74,9 @@ vec3 scene(vec2 p) {
   vec2 qc = L(p, 0.6);
   if (qc.y < bank) {
     float depth = bank - qc.y;
-    float rip = 0.002 * gnoise(vec2(qc.x * 40.0, qc.y * 220.0 - uGTime * 0.8)) * smoothstep(0.0, 0.05, depth);
-    vec2 m = vec2(p.x + rip, 2.0 * (bank + (p.y - qc.y)) - p.y);
+    vec2 r = vec2(qc.x*26.0, qc.y*310.0-uGTime*0.94);
+    float rip = smoothstep(0.0,0.043,depth)*(0.006*gnoise(r)+0.009*gnoise(0.44*r+uT*0.5));
+    vec2 m = vec2(p.x + rip, 2.0 * bank - p.y + rip*0.82);
     vec3 refl = paintSky(m, HY, uSun, e);
     vec2 mq = L(m, 0.3);
     city(refl, mq, airAt(mq.x, HY, uSun, e));

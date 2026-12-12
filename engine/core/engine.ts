@@ -63,6 +63,7 @@ export class Engine {
   private copy: Program;
   private programs = new Map<string, Program>();
   private states = new Map<Shot, unknown>();
+  private readonly cuts: number[];
   private textures = new Map<string, Promise<Texture>>();
   lastFrameMs = 0;
   /** Sub-pixel offset (pixels) of the motion-blur sample being rendered. */
@@ -76,6 +77,11 @@ export class Engine {
     this.width = opts.width ?? project.width;
     this.height = opts.height ?? project.height;
     this.fps = project.fps;
+    this.cuts = project.shots.flatMap(shot => [
+      ...(shot.fadeIn ? [] : [shot.start]),
+      ...(shot.fadeOut ? [] : [shot.end]),
+      ...(shot.cuts ?? []),
+    ]);
     this.scale = this.height / project.height;
     canvas.width = this.width;
     canvas.height = this.height;
@@ -311,8 +317,16 @@ export class Engine {
     } else {
       const gl = this.gl;
       this.accumRT.clear(0, 0, 0, 1);
+      // A centred shutter can see both sides of an edit. Clip the exposure to
+      // the current take, keeping the same number of temporal and spatial samples.
+      let open = time - 0.5 * shutter / this.fps;
+      let close = time + 0.5 * shutter / this.fps;
+      for (const cut of this.cuts) {
+        if (cut <= time) open = Math.max(open, cut);
+        else close = Math.min(close, cut);
+      }
       for (let k = 0; k < samples; k++) {
-        const ts = time + ((k + 0.5) / samples - 0.5) * (shutter / this.fps);
+        const ts = open + (k + 0.5) / samples * (close - open);
         // Each sample also shifts camera rays by a sub-pixel Halton offset, so ray-marched
         // shots are anti-aliased by the same accumulation.
         this.jitter = [halton(k + 1, 2) - 0.5, halton(k + 1, 3) - 0.5];

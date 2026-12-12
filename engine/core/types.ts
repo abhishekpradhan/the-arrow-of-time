@@ -38,6 +38,8 @@ export interface Shot<S = any> {
    * function of film time, for shots that need many samples only during fast moves.
    */
   motionBlur?: number | ((time: number) => number);
+  /** Hard edits inside this shot, in global seconds. The shutter never straddles one. */
+  cuts?: readonly number[];
   /** Create GPU resources once. May be async (textures, heavy precomputation). */
   setup?(e: Engine): S | Promise<S>;
   render(c: ShotContext, state: S): void;

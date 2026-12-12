@@ -167,6 +167,7 @@ export function ascent(): Shot<{ cam: Camera; sky: Sprites; maps: EarthMaps; atm
     end: cues.sputnik - 0.9,
     fadeIn: 0.4,
     fadeOut: 0.8,
+    cuts: [T_LENS, T_CUT],
     motionBlur: (time) => (time < T_LENS ? 3 : time < T_CUT ? 2 : 3),
     async setup(e) {
       return {

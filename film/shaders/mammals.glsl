@@ -66,16 +66,19 @@ float sdLog(vec2 p) {
 }
 
 // The mammal, sitting on the trunk and facing the Sun.
-const vec2 PERCH = vec2(0.385, -0.0915);
-const float MSIZE = 0.108;
+const vec2 PERCH = vec2(0.385, -0.094);
+const float MSIZE = 0.247;
 float sdPerched(vec2 p) {
   vec2 q = (p - PERCH) / MSIZE;
   q.x = -q.x;
-  return sdMammal(q, uGTime) * MSIZE;
+  float fur = 0.005 * gnoise(q * vec2(66,28)) + 0.002 * gnoise(q * 177.);
+  return (sdMammal(q, uT - 0.8) + fur) * MSIZE;
 }
 
 void main() {
   vec2 p0 = centered(vUv, uAspect);
+  float push = smoothstep(-0.6,6.5,uT);
+  p0 = p0*(1.04-0.21*push)+vec2(0.064,-0.024)*push;
   float px = 1.0 / uRes.y;
   vec2 sun = uSun;
   SkyTone st = skyTone(uElev);
@@ -131,6 +134,8 @@ void main() {
     bool back = i < 10;
     float n = back ? 10.0 : 12.0, k = back ? fi : fi - 10.0;
     float x = -1.05 + 2.15 * (k + 0.2 + 0.6 * h.x) / n;
+    // Leave clear air around the face as the camera passes the trees.
+    if (x > 0.19 && x < 0.48) continue;
     // Keep a window open for the Sun.
     if (abs(x - sun.x) < (back ? 0.05 : 0.085)) continue;
     float y = gm - (back ? -0.004 : 0.006 + 0.014 * h.y);
@@ -195,6 +200,9 @@ void main() {
       vec2 e2 = vec2(0.0015, 0.0);
       vec2 g = vec2(sdPerched(pn + e2.xy) - d, sdPerched(pn + e2.yx) - d);
       vec3 c = INK + warm * 1.0 * rimLight(d, g, toSun, 0.002);
+      float rise=0.07*(1.0+sin((uT-0.8)*1.05));
+      vec2 eye = PERCH + MSIZE * vec2(-0.23+0.23*rise,0.275+rise+0.016*sin((uT-0.8)*5.0));
+      c += warm*1.2*exp(-length(pn-eye)*704.0);
       col = mix(col, c, cover(d, px));
     }
   }

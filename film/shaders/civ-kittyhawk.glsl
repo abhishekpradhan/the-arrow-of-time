@@ -1,9 +1,8 @@
-// Flight, 1903: the Wright Flyer over the sand at Kill Devil Hills, black against the last of the
-// light. (The first flights were made in the morning; the film's day has run on.) The Flyer is a
+// A brisk winter morning at Kill Devil Hills. The Flyer is a
 // small 3D model projected obliquely, so its long span, the struts and wires between the wings,
 // the elevator out in front, the twin rudders, the pilot lying on the lower wing and the blurred
 // propellers all read in silhouette. Wilbur runs alongside; the camp's sheds and the big dune
-// behind; the Atlantic a line of light; Venus in the afterglow.
+// behind; a pale strip of the Atlantic beyond the dunes.
 #include <arrow-of-time/civ-common>
 
 const float HY = -0.11;
@@ -19,7 +18,7 @@ float PITCH;
 vec2 pj(vec3 P) {
   P.xy = rot2(PITCH) * P.xy;
   float k = 1.0 / (1.0 + 0.03 * P.z);
-  return FC + (vec2(P.x, P.y) + vec2(-0.36, 0.2) * P.z) * FS * k;
+  return FC + (vec2(P.x, P.y) + vec2(-0.36, 0.105) * P.z) * FS * k;
 }
 
 float quad(vec2 q, vec3 a, vec3 b, vec3 c, vec3 d) {
@@ -94,14 +93,12 @@ vec3 scene(vec2 p) {
   float e = uElev;
   SkyTone st = skyTone(e);
   vec3 col = paintSky(p, HY, uSun, e);
-  col += nightStars(p, PX, uGTime, 17.0, st.stars * 1.3 * smoothstep(0.05, 0.3, p.y - HY));
-  // Venus, and a thin crescent Moon.
-  col += vec3(1.0, 0.97, 0.9) * exp(-dot(p - vec2(0.42, 0.14), p - vec2(0.42, 0.14)) / (PX * PX * 3.0)) * 5.0;
-  {
-    vec2 m = p - vec2(0.65, 0.22);
-    float moon = max(length(m) - 0.014, -(length(m - vec2(0.006, 0.003)) - 0.013));
-    col += vec3(1.0, 0.95, 0.85) * 1.2 * cover(moon, PX);
-  }
+  vec4 high = stratus(p, uSun, e, HY, 0.17, 0.155, 0.83, uT*3.1, 15.8);
+  vec4 low = stratus(p, uSun, e, HY, 0.022, 0.052, 0.55, uT*4.8, 6.3);
+  col = col*(1.0-high.a)+high.rgb;
+  col = col*(1.0-low.a)+low.rgb;
+  col = mix(col,vec3(0.38,0.46,0.5),0.24);
+  col += vec3(1,0.95,0.86)*0.36*exp(-length(p-uSun)*3.5);
 
   // ---- far: the Atlantic, a line of light, and the low dunes of the Banks.
   vec2 q = L(p, 0.05);
@@ -132,20 +129,31 @@ vec3 scene(vec2 p) {
   q = L(p, 0.8);
   air = airAt(q.x, HY, uSun, e);
   float ground = -0.2 + 0.006 * sin(q.x * 3.0);
-  fill(col, q.y - ground, PX, inkIn(air, 0.1, INK));
+  float sand = 0.75 + 0.23*gfbm(q * vec2(18.0,172.0),4);
+  fill(col,q.y-ground,PX,vec3(0.47,0.36,0.24)*sand);
+  // Low sheets of sand streaming left, into the headwind.
+  float drift = fbm(q*vec2(5.0,138.0)+vec2(uT*2.8,0),4);
+  col += vec3(0.87,0.71,0.53)*0.27*drift*exp(-abs(q.y-ground)*41.0);
   fill(col, sdBox(q - vec2(-0.55, ground + 0.004), vec2(0.28, 0.003)), PX, INK);
-  FC = vec2(-0.12 + 0.13 * (uT + 0.5), -0.075 + 0.006 * sin(uT * 2.2));
-  FS = 0.05;
+  FC = vec2(-0.277 + 0.217*uT, -0.136 + 0.094 * smoothstep(-0.13,2.1,uT) + 0.008 * sin(uT * 2.2));
+  FS = 0.058;
   PITCH = 0.04 * sin(uT * 2.2 + 0.8);
   float cloth, props;
   float d = flyer(q, cloth, props);
-  // The muslin lets a little of the afterglow through; the frame is black.
+  float shadow = sdEllipse(q-vec2(FC.x-0.085, ground-0.025),vec2(0.214,0.011));
+  col *= 1.0-0.55*cover(shadow,0.009);
+  // Light transmitted through taut muslin, interrupted by the ribs.
   vec3 fc = INK;
-  if (cloth <= d + 1e-5) fc = INK + air * 0.12;
+  if (cloth <= d + 1e-5) {
+    float rib = smoothstep(0.04,0.16,abs(fract((q.x-FC.x)*50.0)-0.5));
+    fc = vec3(0.18,0.121,0.08) * (0.61+0.39*rib) + 0.052*air;
+  }
   col = mix(col, INK + air * 0.1, cover(props, PX * 3.0) * 0.35);
   col = mix(col, fc, cover(d, PX * 0.8));
-  // The Flyer's shadow racing over the sand below it.
-  fill(col, runner(q, vec2(FC.x - 0.12, ground - 0.002), 0.13), PX, INK);
+  // A smaller shadow follows the runner.
+  vec2 b = vec2(FC.x + 0.127 - 0.052*uT*uT,ground-0.028);
+  col *= 1.0-0.46*cover(sdEllipse(q-b+vec2(0.035,0),vec2(0.079,0.005)),0.003);
+  fill(col, runner(q,b,0.108),PX,INK);
 
   // ---- close by: beach grass on a hummock of sand.
   q = L(p, 1.8);

@@ -1,22 +1,14 @@
-// The march of civilization, 10,000 BCE to 1957, as one continuous shot through a single day:
-// dawn over the first fields, morning in Uruk, noon at Giza, the afternoon sun on the Aegean,
-// sunset over Mainz, dusk at the mills, the last light at Kitty Hawk, night in the desert at
-// Trinity and at the launch pad. Each age is a painted tableau (shaders/civ-<id>.glsl) with its
-// own parallax layers, in the manner of the film's life scenes. The camera drifts right through
-// each one, a little faster each time as the clock accelerates, and sweeps on to the next behind
-// something passing close to the lens (shaders/civ-wipe.glsl) just before its card. The atom
-// arrives as a flash.
+// From the first harvest to the launch pad. A palm passes across the lens on the way
+// into Uruk. After that, cut on the beat between landscapes and details of human hands.
+// The time of each cut is the corresponding montage entry in timeline.json.
 import '@fontsource/unifrakturmaguntia/400.css';
-import { keys, registerChunks, textureFromSource, type Engine, type Look, type Shot, type UniformValue, type Vec2, type Vec3 } from '@engine';
+import { registerChunks, textureFromSource, type Engine, type Look, type Shot, type UniformValue, type Vec2, type Vec3 } from '@engine';
 import { beat, cues } from '../lib';
 
 registerChunks(import.meta.glob('../shaders/*.glsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>, 'arrow-of-time/');
 
 type Card = { t: number; year: number; era: string; title: string };
 const CARDS = (beat('civilization') as ReturnType<typeof beat> & { montage: Card[] }).montage;
-
-/** Wipe objects (civ-wipe.glsl uKind). */
-const WIPE = { palm: 0, wall: 1, blocks: 2, column: 3, pier: 4, chimney: 5, pole: 6, mast: 7 } as const;
 
 interface Tableau {
   /** Shader chunk shaders/civ-<id>.glsl. */
@@ -25,8 +17,8 @@ interface Tableau {
   sun: (t: number) => { pos: Vec2; elev: number };
   /** Mid-ground drift, picture heights per second. */
   drift: number;
-  /** What sweeps past the lens to bring this tableau in ('flash' for a cut on a flash). */
-  wipe?: number | 'flash';
+  /** Centre of the image and lens magnification over the move. */
+  frame?: (t: number) => Vec3;
   /** Light shafts from the sun: amount and threshold (luminance). */
   rays?: [number, number];
   uniforms?: (t: number) => Record<string, UniformValue>;
@@ -36,39 +28,74 @@ interface Tableau {
 }
 
 /**
- * A page of a Bible fresh off the press, in Gutenberg's layout: two columns of blackletter (the
- * Vulgate's opening verses), a red initial and a red rubric. Black ink has low red, red ink high
- * red and low green, paper is white.
+ * A completed leaf in the format of the Gutenberg Bible. Two columns
+ * of blackletter and, in the space the printer left, a hand-painted initial.
+ * Black ink has low red, red ink high red and low green, paper is white.
  */
 async function bibleLeaf(e: Engine) {
   const font = '"UnifrakturMaguntia"';
   await document.fonts.load(`40px ${font}`);
   const W = 512, H = 724;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = W * 4;
+  c.height = H * 4;
   const g = c.getContext('2d')!;
+  g.scale(4, 4);
   g.fillStyle = '#fff';
   g.fillRect(0, 0, W, H);
   const text =
     'n principio creavit deus celum et terram. Terra autem erat inanis et vacua: et tenebre erant super faciem abyssi: et spiritus domini ferebatur super aquas. Dixitque deus. Fiat lux. Et facta est lux. Et vidit deus lucem quod esset bona: et divisit lucem a tenebris. appellavitque lucem diem: et tenebras noctem. Factumque est vespere et mane dies unus. Dixit quoque deus. Fiat firmamentum in medio aquarum: et dividat aquas ab aquis.';
   const words = text.split(' ');
-  const lines = 30, lineH = (H - 110) / lines, colW = (W - 130) / 2;
+  const lines = 42, lineH = (H - 110) / lines, colW = (W - 130) / 2;
   g.font = `${lineH * 0.82}px ${font}`;
   let wi = 0;
   for (let col = 0; col < 2; col++) {
     const x0 = 55 + col * (colW + 20);
     for (let l = 0; l < lines; l++) {
-      const indent = col === 0 && l < 6 ? 60 : 0;
+      const indent = col === 0 && l < 7 ? 57 : 0;
       let line = '';
       while (g.measureText(line + words[wi % words.length] + ' ').width < colW - indent) line += words[wi++ % words.length] + ' ';
-      g.fillStyle = col === 0 && l === 0 ? '#f00' : '#000';
+      g.fillStyle = '#000';
       g.fillText(line.trim(), x0 + indent, 60 + (l + 0.8) * lineH);
     }
   }
-  g.fillStyle = '#f00';
-  g.font = `${lineH * 6.2}px ${font}`;
-  g.fillText('I', 60, 60 + 5.6 * lineH);
+  // Rubrication belongs to a later pass by a different hand. A long
+  // straight capital I and a vine occupy the reserved seven-line space.
+  g.translate(78, 60);
+  g.fillStyle = '#e00';
+  g.fillRect(-5, 5, 10, 90);
+  g.fillStyle = '#fff';
+  g.fillRect(-3.7, 9, 1, 84);
+  g.fillStyle = '#e00';
+  g.beginPath();
+  g.moveTo(-20,0); g.lineTo(23,0); g.lineTo(10,10); g.lineTo(-9,10);
+  g.closePath(); g.fill();
+  g.beginPath();
+  g.moveTo(-5,87); g.bezierCurveTo(-6,98,-13,101,-21,102);
+  g.lineTo(25,102); g.bezierCurveTo(8,99,6,97,5,86); g.fill();
+  g.strokeStyle = '#c00';
+  g.lineWidth = 1.1;
+  for (const side of [1,-1]) {
+    g.save();
+    g.scale(side, 1);
+    for (let row = 0; row < 3; row++) {
+      const y = 12 + 26*row;
+      g.beginPath();
+      g.moveTo(4, y+26);
+      g.bezierCurveTo(30,y+10,15,y-4,10,y+6);
+      g.bezierCurveTo(7,y+12,20,y+14,14,y+6);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(10,y+21);
+      g.quadraticCurveTo(13,y+16,23,y+16);
+      g.quadraticCurveTo(22,y+22,10,y+21);
+      g.moveTo(5,y+24);
+      g.quadraticCurveTo(5,y+19,8,y+12);
+      g.quadraticCurveTo(12,y+19,5,y+24);
+      g.fill();
+    }
+    g.restore();
+  }
   return { uPage: textureFromSource(e.gl, c, { filter: 'mipmap' }) };
 }
 
@@ -81,31 +108,33 @@ export const liftOf = (time: number) => {
 /** The camera cranes up after the rocket, then on up into the cloud (cue clouds). */
 const craneOf = (time: number) => 0.75 * liftOf(time) + 0.5 * smoother((time - cues.clouds + 0.5) / 0.45);
 
+// Cycles bakes the daylight and ambient occlusion of the distant buildings.
+// Position the result behind the animated street, smoke and atmosphere.
+const skyline = (name: string) => async (e: Engine) => ({
+  uCity: await e.texture('/assets/cities/' + name + '.png', { format: 'srgba8', filter: 'mipmap' }),
+});
+
 const TABLEAUX: Tableau[] = [
-  // 10,000 BCE: wild wheat at sunrise in the hills of the Fertile Crescent.
-  { id: 'farming', drift: 0.035, rays: [0.55, 1.2], sun: (t) => ({ pos: [-0.12, -0.066 + 0.005 * t], elev: 0.3 + 0.5 * t }) },
-  // 4000 BCE: Uruk in the morning, the White Temple on its terrace above the city.
-  { id: 'uruk', drift: 0.04, wipe: WIPE.palm, rays: [0.3, 1.4], sun: (t) => ({ pos: [-0.62, 0.1 + 0.004 * t], elev: 5 + 0.5 * t }) },
-  // 3200 BCE: a scribe writing on a clay tablet, the city behind.
-  { id: 'writing', drift: 0.045, wipe: WIPE.wall, sun: () => ({ pos: [-1.25, 0.45], elev: 13 }) },
-  // 2500 BCE: Giza at noon, the pyramids in their white casing; a gang hauls a block.
-  { id: 'giza', drift: 0.05, wipe: WIPE.blocks, sun: () => ({ pos: [0.62, 0.62], elev: 50 }) },
-  // 500 BCE: a temple on the Acropolis above the Aegean in the afternoon sun; philosophers talking.
-  { id: 'athens', drift: 0.05, wipe: WIPE.column, rays: [0.25, 1.8], sun: (t) => ({ pos: [0.6, 0.045 - 0.005 * t], elev: 2.6 - 0.3 * t }) },
-  // 1450: Mainz at sunset, printed pages streaming from Gutenberg's window over the town.
-  {
-    id: 'mainz', drift: 0.055, wipe: WIPE.pier, rays: [0.22, 2.0], setup: bibleLeaf,
-    sun: (t) => ({ pos: [0.16, -0.045 - 0.006 * t], elev: 0.9 - 0.35 * t }),
-  },
-  // 1830: dusk over a mill town; a train crosses the viaduct.
-  { id: 'mill', drift: 0.06, wipe: WIPE.chimney, sun: () => ({ pos: [0.55, -0.2], elev: -3.5 }) },
-  // 1903: the Wright Flyer over the dunes at Kill Devil Hills, in the last of the light.
-  { id: 'kittyhawk', drift: 0.07, wipe: WIPE.pole, sun: () => ({ pos: [0.45, -0.3], elev: -5.2 }) },
+  // Around 9000 BCE: wheat at sunrise in the hills of the Fertile Crescent.
+  { id: 'farming', drift: 0.034, rays: [0.5, 1.3], sun: (t) => ({ pos: [-0.12, -0.066 + 0.005 * t], elev: 0.3 + 0.5 * t }),
+    frame: (t) => [0, -0.065, 1.23 + 0.05 * t] },
+  { id: 'uruk', setup: skyline('uruk'), drift: 0.05, rays: [0.18, 1.4], sun: (t) => ({ pos: [-0.34, 0.054 + 0.004 * t], elev: 4.2 + 0.4 * t }),
+    frame: (t) => [0.055, -0.04, 1.46 - 0.06 * t] },
+  { id: 'writing', drift: 0, sun: () => ({ pos: [-1.25, 0.45], elev: 13 }) },
+  { id: 'giza', drift: 0.075, rays: [0.45, 2.2], sun: () => ({ pos: [0.256, 0.123], elev: 2.1 }),
+    frame: (t) => [0.024, 0.0, 1.33 - 0.045 * t] },
+  { id: 'athens', setup: skyline('acropolis'), drift: 0.035, rays: [0.25, 1.8], sun: (t) => ({ pos: [0.48, 0.045 - 0.005 * t], elev: 2.6 - 0.3 * t }),
+    frame: (t) => [-0.055, -0.029, 1.14 + t * 0.031] },
+  { id: 'mainz', drift: 0, setup: bibleLeaf, sun: () => ({ pos: [0.16, -0.045], elev: 0.9 }) },
+  { id: 'mill', drift: 0.114, sun: () => ({ pos: [0.55, -0.2], elev: -3.5 }),
+    frame: (t) => [-0.13, -0.015, 2.4 - 0.24 * t] },
+  { id: 'kittyhawk', drift: 0.07, sun: () => ({ pos: [0.37, 0.46], elev: 26 }),
+    frame: (t) => [-0.045 + 0.078 * t, -0.054 + 0.012 * t, 1.27 + 0.045 * t] },
   // 1945: Trinity, before dawn in the New Mexico desert.
-  { id: 'trinity', drift: 0.04, wipe: 'flash', sun: () => ({ pos: [0.0, -1.0], elev: -17 }) },
+  { id: 'trinity', drift: 0.04, sun: () => ({ pos: [0.0, -1.0], elev: -17 }) },
   // 1957: the R-7 at night at Baikonur, lifting off with Sputnik (cue launch).
   {
-    id: 'baikonur', drift: 0.03, wipe: WIPE.mast, sun: () => ({ pos: [1.2, -0.9], elev: -16 }),
+    id: 'baikonur', drift: 0.03, sun: () => ({ pos: [1.2, -0.9], elev: -16 }),
     uniforms: (t) => {
       const time = CARDS[9].t + t;
       return { uIgnite: time - cues.launch, uLift: liftOf(time) };
@@ -115,62 +144,31 @@ const TABLEAUX: Tableau[] = [
   },
 ];
 
-const N = TABLEAUX.length;
-/** How far the foreground moves compared with the mid-ground (the wipe objects' layer). */
-const K_FG = 5;
-/** The whip: the wipe object crosses from beyond the right edge to beyond the left. */
+// Only the first change of era plays out in the camera, behind a passing date palm.
 const X0 = 1.35;
-const A = (2 * X0) / K_FG;
+const SEAM = CARDS[1].t - 0.15;
+const CROSSING = 0.8;
+const offset = (time: number) => (time - SEAM) / CROSSING + 0.5;
 
 const smoother = (u: number) => {
   const x = Math.min(1, Math.max(0, u));
   return x * x * x * (x * (x * 6 - 15) + 10);
 };
 
-/** The wipe that brings tableau k in (k >= 1): [start, duration] of its crossing. */
-function wipeWindow(k: number): [number, number] {
-  const w = TABLEAUX[k].wipe === 'flash' ? 0.0001 : keys(k, [[1, 0.8], [9, 0.55]]);
-  const seam = CARDS[k].t - (TABLEAUX[k].wipe === 'flash' ? 0.04 : 0.15);
-  return [seam - w / 2, w];
-}
-
-/** The tableau's camera (mid-ground units) at film time. */
 function camX(k: number, time: number): number {
-  const T = TABLEAUX[k];
-  let x = T.drift * (time - CARDS[k].t);
-  if (k > 0 && T.wipe !== 'flash') {
-    const [a, w] = wipeWindow(k);
-    x -= A * (1 - smoother((time - a) / w));
-  }
-  if (k + 1 < N && TABLEAUX[k + 1].wipe !== 'flash') {
-    const [a, w] = wipeWindow(k + 1);
-    x += A * smoother((time - a) / w);
-  }
-  return x;
+  const drift = TABLEAUX[k].drift * (time - CARDS[k].t);
+  return drift + (k < 2 ? 0.38 * (smoother(offset(time)) - k) : 0);
 }
 
-/** Which tableaux are on screen: [k, clip lo, clip hi], and the wipe object if one is passing. */
-function onScreen(time: number): { parts: [number, number, number][]; wipe?: { kind: number; x: number; k: number } } {
-  for (let k = 1; k < N; k++) {
-    const [a, w] = wipeWindow(k);
-    if (time < a) return { parts: [[k - 1, -9, 9]] };
-    if (time < a + w) {
-      const x = X0 - 2 * X0 * smoother((time - a) / w);
-      const kind = TABLEAUX[k].wipe as number;
-      return { parts: [[k - 1, -9, x], [k, x, 9]], wipe: { kind, x, k } };
-    }
+function onScreen(time: number): { parts: [number, number, number][]; wipe?: { x: number } } {
+  const u = offset(time);
+  if (u > 0 && u < 1) {
+    const x = X0 * (1 - 2 * smoother(u));
+    return { parts: [[0, -9, x], [1, x, 9]], wipe: { x } };
   }
-  return { parts: [[N - 1, -9, 9]] };
-}
-
-/** True while a wipe is sweeping past (the shot then renders more motion-blur samples). */
-function whipping(time: number) {
-  for (let k = 1; k < N; k++) {
-    if (TABLEAUX[k].wipe === 'flash') continue;
-    const [a, w] = wipeWindow(k);
-    if (time > a - 0.05 && time < a + w + 0.05) return true;
-  }
-  return false;
+  let k = 0;
+  while (k + 1 < CARDS.length && time >= (k === 0 ? SEAM : CARDS[k + 1].t)) k++;
+  return { parts: [[k, -9, 9]] };
 }
 
 const START = beat('civilization').start - 0.4;
@@ -191,7 +189,8 @@ export function civilizationLook(time: number): Partial<Look> {
   // The shafts come from whichever sun fills most of the frame.
   const src = f > 0.5 ? k : k0;
   const sun = TABLEAUX[src].sun(time - CARDS[src].t);
-  return { rays: amt, raysCenter: toUv(sun.pos), raysThreshold: TABLEAUX[src].rays?.[1] ?? 1.2, raysDecay: 0.975, raysTint: [1.0, 0.85, 0.65] as Vec3 };
+  const [x, y, z] = TABLEAUX[src].frame?.(time - CARDS[src].t) ?? [0, 0, 1];
+  return { rays: amt, raysCenter: toUv([(sun.pos[0] - x) * z, (sun.pos[1] - y) * z]), raysThreshold: TABLEAUX[src].rays?.[1] ?? 1.2, raysDecay: 0.975, raysTint: [1.0, 0.85, 0.65] as Vec3 };
 }
 
 export function civilization(): Shot<{ fixed: Record<string, UniformValue>[] }> {
@@ -201,7 +200,11 @@ export function civilization(): Shot<{ fixed: Record<string, UniformValue>[] }> 
     end: cues.clouds + 0.1,
     fadeIn: 0.8,
     fadeOut: 0.4,
-    motionBlur: (time) => (whipping(time) ? 6 : time > cues.launch + 1.2 ? 3 : 1),
+    cuts: CARDS.slice(2).map(card => card.t),
+    motionBlur(time) {
+      if (Math.abs(time - SEAM) < CROSSING / 2 + 0.05) return 6;
+      return time > cues.launch + 1.2 ? 3 : 2;
+    },
     async setup(e) {
       const fixed: Record<string, UniformValue>[] = [];
       for (const T of TABLEAUX) fixed.push((await T.setup?.(e)) ?? {});
@@ -216,6 +219,7 @@ export function civilization(): Shot<{ fixed: Record<string, UniformValue>[] }> 
         c.fullscreen(c.e.program(`#include <arrow-of-time/civ-${T.id}>`, `civ-${T.id}`), {
           ...s.fixed[k],
           uT: t,
+          uFrame: T.frame?.(t) ?? [0, 0, 1],
           uCam: [camX(k, c.time), T.camY?.(t) ?? 0],
           uSun: sun.pos,
           uElev: sun.elev,
@@ -224,12 +228,12 @@ export function civilization(): Shot<{ fixed: Record<string, UniformValue>[] }> 
         });
       }
       if (wipe) {
-        const T = TABLEAUX[wipe.k];
-        const sun = T.sun(c.time - CARDS[wipe.k].t);
+        const T = TABLEAUX[1];
+        const sun = T.sun(c.time - CARDS[1].t);
         c.gl.enable(c.gl.BLEND);
         c.gl.blendFunc(c.gl.ONE, c.gl.ONE_MINUS_SRC_ALPHA);
         c.fullscreen(c.e.program('#include <arrow-of-time/civ-wipe>', 'civ-wipe'), {
-          uX: wipe.x, uKind: wipe.kind, uSun: sun.pos, uElev: sun.elev, uBlur: 9,
+          uX: wipe.x, uSun: sun.pos, uElev: sun.elev, uBlur: 9,
         });
         c.gl.disable(c.gl.BLEND);
       }

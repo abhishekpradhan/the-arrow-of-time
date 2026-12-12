@@ -1,7 +1,6 @@
 // Act III: collapsing nebula, the Sun and its disk, molten Earth, the Moon-forming impact, oceans.
 import {
   Camera,
-  Planet,
   Sprites,
   allocSprites,
   blackbody,
@@ -19,7 +18,7 @@ import {
 } from '@engine';
 import type { Look } from '@engine';
 import { beat, cues, span } from '../lib';
-import { giantImpact, moonAt, youngEarthView, youngMoon } from './moon';
+import { giantImpact, youngMoon } from './moon';
 
 // ------------------------------------------------------------------ noise volume
 // A tiling 3D noise texture for the volumes marched below (rgba8: r and g are large shapes of
@@ -251,44 +250,26 @@ function sunBorn(): Shot<DiskState> {
 // ------------------------------------------------------------------ the molten Earth and the Moon-forming impact: shots/moon.ts
 
 // ------------------------------------------------------------------ oceans
-function oceans(): Shot<{ planet: Planet; moon: Planet; cam: Camera; sky: Sprites }> {
+/** Looking across the first ocean. The view returns as the water leaves. */
+export function basin(dry: boolean): Shot {
+  const id = dry ? 'hotearth' : 'oceans';
   return {
-    ...span('oceans', { dIn: 1.2, dOut: 1.0 }),
-    setup: (e) => ({ planet: new Planet(e), moon: new Planet(e), cam: new Camera({ fov: 34 }), sky: new Sprites(e, starSphere(rng(100), { count: 8000, brightness: 0.35 })) }),
-    render(c, s) {
-      const t = c.time - beat('oceans').start;
-      s.cam.set(youngEarthView(c.time));
-      s.sky.draw(s.cam, c.time, {}, { sky: true });
-      // A hundred million years on, the Moon has receded and its crust has cooled.
-      s.moon.draw(c, s.cam, { center: moonAt(1), radius: 0.27, spin: c.time * 0.03, sunDir: [-0.7, 0.3, 0.6], seed: 41, lava: 0.15, crust: 0.6, moon: 0.9, nightGlow: 0.4 });
-      const cool = prog(t, -0.5, 3.5, 'inOutSine');
-      const flashes: [number, number, number, number][] = [];
-      const r = rng(Math.floor(c.time * 3));
-      // The last of the bombardment: each strike flares and its ring spreads for a third of a second.
-      if (t > 1 && r.next() < 0.5) flashes.push([r.range(-0.6, 0.6), r.range(-0.5, 0.5), 0.8, ((c.time * 3) % 1) * 1.6]);
-      s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, spin: c.time * 0.05, tilt: 0.3, sunDir: [-0.7, 0.3, 0.6], seed: 3,
-        lava: 1 - cool,
-        crust: 0.6 + 0.4 * cool,
-        ocean: prog(t, 2, 8, 'inOutSine'),
-        seaLevel: keys(t, [[2, -0.6], [8, 0.08, 'outCubic']]),
-        oceanColor: [0.03, 0.1, 0.16],
-        clouds: keys(t, [[-1, 0.2], [2, 0.7], [8, 0.5]]),
-        storm: keys(t, [[-1, 0.8], [8, 0.3]]),
-        cloudT: c.time * 0.02,
-        atmo: 0.6,
-        atmoColor: [0.55, 0.45, 0.4],
-        haze: 0.12,
-        hazeColor: [0.55, 0.42, 0.3],
-        nightGlow: 1 - cool,
-        impacts: flashes,
+    ...span(id, { dIn: dry ? 1.0 : 0, dOut: dry ? 0 : 1.0 }),
+    motionBlur: dry ? 1 : 3,
+    render(c) {
+      const dt = c.time - cues.thunder;
+      const pulse = (start: number, width: number) => Math.exp(-(((dt - start) / width) ** 2));
+      c.fullscreen(c.e.program('#include <arrow-of-time/basin>', 'basin'), {
+        uRain: dry ? 0 : prog(c.time, cues.rainStart - 0.65, cues.rainStart + 0.9),
+        uLightning: dry ? 0 : pulse(0, 0.072) + 0.62 * pulse(0.18, 0.094),
+        uDry: dry ? 1 : 0,
       });
     },
   };
 }
 
 export function sunShots(): Shot[] {
-  return [nebula(), sunBorn(), giantImpact(), youngMoon(), oceans()];
+  return [nebula(), sunBorn(), giantImpact(), youngMoon(), basin(false)];
 }
 
 /**

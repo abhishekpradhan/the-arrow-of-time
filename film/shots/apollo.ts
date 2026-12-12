@@ -1,38 +1,36 @@
-// The Moon, 1969 (beat moonlanding), ray-marched in shaders/moonlanding.glsl: Apollo 11's lunar
-// module Eagle comes down on the Sea of Tranquility, its exhaust blasting a sheet of dust across
-// the plain, and settles at cue eagleLands; the engine stops and the dust is gone. Then the film
-// holds its breath: the lander stands in the silence while Armstrong calls Houston (cue
-// tranquilityBase), and from cue reflection the camera drifts round it and tilts up from the
-// lander to the Earth in the black sky, still turning as the shot dissolves into the Earth of today
-// (beat nightearth).
-//
-// The Sun stands 10 degrees up in the east, as it did that morning. The lander faces south here
-// (it faced west). The Earth, which stood high in the west at Tranquility Base, is brought down to
-// 16 degrees above the northern horizon, where the Sun lights two thirds of its disc (62 per cent
-// that day); it is drawn twice its real size, the Americas facing the Moon.
+// Apollo 11. Follow Eagle into the Sea of Tranquility, stay on the ground
+// through the radio call, then look almost straight up past the spacecraft.
 // World axes: metres, x east, y up, z south, the landing site at the origin.
-import { Camera, Planet, RenderTarget, keys, loadEarth, spline, v3, type Shot, type Vec3 } from '@engine';
-import { beat, cues } from '../lib';
+import { Camera, Planet, RenderTarget, keys, loadEarth, prog, v3, type Shot, type Vec3 } from '@engine';
+import { beat, cues, scratch } from '../lib';
 import './civilization';
 
 const DEG = Math.PI / 180;
-const SUN: Vec3 = v3.norm([Math.cos(10 * DEG) * Math.cos(20 * DEG), Math.sin(10 * DEG), Math.cos(10 * DEG) * Math.sin(20 * DEG)]);
+// NASA HLS-PAP-039, table 3.6-1, 20 July 1969 at 20:17:39 UTC.
+function direction(azimuth: number, elevation: number): Vec3 {
+  const a = azimuth * DEG, e = elevation * DEG;
+  return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)];
+}
+const SUN = direction(88.8, 10.7);
 const BAKE_SIZE = 1600;
 const BAKE_RES = 2048;
 const BAKE_FAR = 24000;
 const ML = beat('moonlanding');
-/** The dissolve into night Earth (shots/human.ts spans it over nightearth's start). */
+/** Cut from the whole Earth to low orbit. */
 const NE = beat('nightearth').start;
-const DISSOLVE = 2.4;
 /** The lander stands on its pads: the engine stops half a metre up and it drops in lunar gravity. */
 const T_SET = cues.eagleLands + Math.sqrt(1 / 1.62) / 2.2;
 
-/** Where the Earth hangs (a unit direction: 4 degrees west of north, 16 up) and its angular radius. */
-const EARTH_DIR: Vec3 = [-Math.sin(4 * DEG) * Math.cos(16 * DEG), Math.sin(16 * DEG), -Math.cos(4 * DEG) * Math.cos(16 * DEG)];
-const EARTH_ANG = 0.95 * DEG * 2.0;
-/** Where the camera ends up looking: just above the Earth, so that it sits where night Earth's
- * globe will be (below the centre of the frame) as one dissolves into the other. */
-const EARTH_AIM: Vec3 = v3.norm(v3.add(EARTH_DIR, v3.scale(v3.norm(v3.sub([0, 1, 0], v3.scale(EARTH_DIR, EARTH_DIR[1]))), Math.tan(3.6 * DEG))));
+// Mean sub-Earth point, neglecting libration. Seen from 0.67 N, 23.47 E,
+// Earth is high to the west. Angular radius at mean lunar distance.
+const EARTH_DIR = direction(269, 66.5);
+const EARTH_ANG = Math.asin(6371 / 384400);
+const NORTH: Vec3 = [0, 0, -1];
+const RIGHT = v3.norm(v3.cross(EARTH_DIR, NORTH));
+const SKY_UP = v3.cross(RIGHT, EARTH_DIR);
+// In the planet renderer +y is celestial north. Rotate the observer's
+// whole frame (including the sunlight) so the Earth keeps the same phase.
+const skyDir = (v: Vec3): Vec3 => [v3.dot(v, RIGHT), v3.dot(v, SKY_UP), -v3.dot(v, EARTH_DIR)];
 
 const rows = (a: Vec3, b: Vec3, c: Vec3) => [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
 
@@ -71,7 +69,7 @@ function lmPose(time: number) {
   const u = Math.min(1, Math.max(0, (cues.eagleLands - time) / (cues.eagleLands - ML.start + 0.4)));
   const pos: Vec3 = [70 * Math.pow(u, 1.6), h, -45 * Math.pow(u, 1.6)];
   const pitch = 13 * DEG * Math.min(1, u * 1.6);
-  const yaw = 25 * DEG * u;
+  const yaw = (-90 + 25 * u) * DEG;
   // The lander leans back against its drift (its +z front turned up).
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -105,53 +103,74 @@ function descentCamera(time: number, lm: Vec3): { pos: Vec3; target: Vec3; fov: 
 }
 
 // ------------------------------------------------------------------ Tranquility Base
-/** Where the descent left it, at rest beside the lander, then edging in through Armstrong's call;
- * from cue reflection it keeps drifting round to the south and tilts up from the lander towards
- * the Earth, until the lander stands low in the frame and the Earth high across it (at T_BOTH, the
- * view midway between them); then on up, closing in, until only the Earth is left in the black
- * sky, just before the dissolve's midpoint. */
-const T_BOTH = NE - 2.2;
-function landedCamera(time: number): { pos: Vec3; target: Vec3; fov: number } {
-  const rf = cues.reflection, end = NE + DISSOLVE / 2;
-  // (A repeated first knot starts each curve from rest.)
-  const az = spline(time, [[T_SET - 1, 48], [T_SET, 48], [rf, 52], [T_BOTH, 62], [end, 66]]) * DEG;
-  const dist = spline(time, [[T_SET - 1, 31], [T_SET, 31], [rf, 28.5], [T_BOTH, 27], [end, 26.5]]);
-  const above = spline(time, [[T_SET - 1, 4.3], [T_SET, 4.3], [rf, 3.8], [T_BOTH, 3.4], [end, 3.3]]);
-  const pos: Vec3 = [dist * Math.cos(az), above, dist * Math.sin(az)];
-  const k = spline(time, [[rf - 1, 0], [rf, 0], [T_BOTH, 0.5], [NE - 1.0, 1.0], [end, 1.08]]);
-  const toLm = v3.norm(v3.sub([0, 2.6, 0], pos));
-  const fwd = v3.norm(v3.lerp(toLm, EARTH_AIM, k));
-  return { pos, target: v3.add(pos, fwd), fov: keys(time, [[T_BOTH, 40], [NE + 0.6, 20, 'inOutSine']]) };
+// Keep the shadow stretching across the frame while the voice comes
+// through. Cut to the reverse angle on the change of chord.
+function landedCamera(time: number) {
+  const t = prog(time, T_SET, cues.reflection, 'inOutSine');
+  const az = (48 + t*36) * DEG, dist = 31 - 10*t;
+  const pos: Vec3 = [dist*Math.cos(az), 4.3 - t*2.6, dist*Math.sin(az)];
+  return { pos, target: [1.5*t, 2.6, 0] as Vec3, fov: 40 - t*4 };
 }
 
-export function moonLanding(): Shot<{ planet: Planet; cam: Camera }> {
+function lookBack(time: number) {
+  const t = prog(time, cues.reflection, NE, 'inOutSine');
+  const pos: Vec3 = [4.51 + 1.25*t, 0.45, -1.65-0.44*t];
+  const fov = 35 * Math.pow(6.9/35,t);
+  const offset = 2*Math.tan(0.5*DEG*fov);
+  const fwd = v3.add(EARTH_DIR, v3.scale(v3.add(v3.scale(RIGHT,0.083),v3.scale(SKY_UP,-0.226)),offset*(1-t)));
+  return { pos, target: v3.add(pos, fwd), fov };
+}
+
+// Focus pulls away from Eagle to infinity. Only the nearby hardware
+// contributes to the defocused layer. Its colour is already premultiplied.
+const FOREGROUND = `
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uNearLayer;
+uniform vec2 uRes;
+uniform float uCircle;
+void main() {
+  vec4 sum = vec4(0.0);
+  vec2 r = vec2(1.0,0.0);
+  for(int i=0;i<40;i++){
+    float rho = sqrt((float(i)+0.5)/40.0);
+    sum += texture(uNearLayer, vUv+r*rho*uCircle*(uRes.y/uRes));
+    r = mat2(-0.73737,0.67549,-0.67549,-0.73737)*r;
+  }
+  fragColor = sum * 0.025;
+}`;
+
+export function moonLanding(): Shot<{ planet: Planet; cam: Camera; foreground: RenderTarget }> {
   return {
     id: 'moonlanding',
     start: ML.start - 0.4,
-    end: NE + DISSOLVE / 2,
+    end: NE,
     fadeIn: 0.8,
-    fadeOut: DISSOLVE,
-    motionBlur: (time) => (time < T_SET || time > T_BOTH ? 3 : 2),
+    cuts: [cues.reflection],
+    motionBlur: (time) => (time < T_SET || time >= cues.reflection ? 3 : 2),
     async setup(e) {
-      return { planet: new Planet(e, await loadEarth(e)), cam: new Camera({ fov: 40, near: 0.05, far: 1e6 }) };
+      return { foreground: scratch(e, 1), planet: new Planet(e, await loadEarth(e)), cam: new Camera({ fov: 40, near: 0.05, far: 1e6 }) };
     },
     render(c, s) {
       const time = c.time;
       const tex = terrain(c);
       const landed = time >= T_SET;
-      const lm = landed ? { pos: [0, 0, 0] as Vec3, rot: rows([1, 0, 0], [0, 1, 0], [0, 0, 1]) } : lmPose(time);
-      const cam = landed ? landedCamera(time) : descentCamera(time, lm.pos);
-      s.cam.set({ pos: cam.pos, target: cam.target, up: [0, 1, 0], fov: cam.fov });
-      // The Earth, far off in the black sky (drawn first; the Moon goes over it). Out of view
-      // until the lander is down.
-      if (time > cues.eagleLands) {
+      const lm = lmPose(time);
+      const sky = time >= cues.reflection;
+      const cam = sky ? lookBack(time) : landed ? landedCamera(time) : descentCamera(time, lm.pos);
+      if (sky) {
         const D = 1e5;
+        s.cam.set({ pos: [0,0,0], target: skyDir(v3.sub(cam.target,cam.pos)), up: skyDir([0,1,0]), fov: cam.fov });
         s.planet.draw(c, s.cam, {
-          center: v3.add(cam.pos, v3.scale(EARTH_DIR, D)), radius: D * Math.tan(EARTH_ANG), yaw: 60 * DEG, spin: 0, tilt: 0.3,
-          sunDir: SUN, earth: 1, clouds: 0.5, cloudT: 0.8, atmo: 0.5, atmoColor: [0.3, 0.55, 1.0], glint: 0.3,
+          center: [0, 0, -D], radius: D*Math.sin(EARTH_ANG), yaw: 47*DEG, spin: 0, tilt: 0.34,
+          sunDir: skyDir(SUN), earth: 1, clouds: 0.61, storm: 0.87, cloudT: 0.8,
+          atmo: 0.58, atmoColor: [0.3, 0.55, 1.0], glint: 0.3,
         });
       }
-      c.gl.enable(c.gl.BLEND);
+      s.cam.set({ ...cam, up: [0, 1, 0] });
+      if (sky) {
+        s.foreground.clear(0,0,0,0);
+        c.gl.disable(c.gl.BLEND);
+      } else c.gl.enable(c.gl.BLEND);
       c.gl.blendFunc(c.gl.ONE, c.gl.ONE_MINUS_SRC_ALPHA);
       c.fullscreen(c.e.program('#include <arrow-of-time/moonlanding>', 'moonlanding'), {
         ...s.cam.uniforms(),
@@ -160,12 +179,20 @@ export function moonLanding(): Shot<{ planet: Planet; cam: Camera }> {
         uBakeSize: BAKE_SIZE,
         uBakeFar: BAKE_FAR,
         uSunDir: SUN,
-        uSunE: 3.2,
+        uSunE: sky ? 1.48 : 2.8,
         uLmPos: lm.pos,
         uLmRot: lm.rot,
         uProbes: time < cues.eagleLands - 0.3 ? 1 : 0,
         uDust: dustAt(time, lm.pos),
       });
+      if (sky) {
+        c.target.bind();
+        c.gl.enable(c.gl.BLEND);
+        c.fullscreen(c.e.program(FOREGROUND, 'eagle.focus'), {
+          uNearLayer: s.foreground,
+          uCircle: 0.0035 + 0.0115*prog(time, cues.reflection, cues.reflection+1.75, 'inOutSine'),
+        });
+      }
       c.gl.disable(c.gl.BLEND);
     },
   };

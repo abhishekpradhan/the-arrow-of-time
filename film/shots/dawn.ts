@@ -20,6 +20,7 @@ import {
   type Texture,
   type Vec3,
 } from '@engine';
+import { noiseVolume } from '@engine/components/noise-volume';
 import type { Look } from '@engine';
 import { beat, scratch, span, timeline } from '../lib';
 
@@ -72,7 +73,7 @@ const WEB = `
 #include <common>
 #include <camera>
 in vec2 vUv; out vec4 fragColor;
-uniform sampler3D uVol;
+uniform sampler3D uVol, uEddies;
 uniform vec2 uRes; uniform float uAspect, uGTime;
 uniform float uGlow, uMarch, uGas;
 uniform vec3 uColA, uColB;
@@ -82,17 +83,22 @@ void main() {
   // The jitter changes every sub-frame, so it averages out under motion blur and what is
   // left of it reads as grain.
   float jitter = hash12(gl_FragCoord.xy + 37.0 * fract(uGTime * 13.7));
-  const int STEPS = 64;
+  const int STEPS = 92;
   float stepLen = uMarch / float(STEPS);
   vec3 acc = vec3(0.0);
   for (int i = 0; i < STEPS; i++) {
     float t = (float(i) + jitter) * stepLen + 0.02;
     vec3 pos = uCamPos + rd * t;
-    float d = texture(uVol, pos).r;
+    vec4 eddy = texture(uEddies, pos * 4.5);
+    float d = texture(uVol, pos + (eddy.xyz - 0.5) * 0.028).r;
+    float clumps = texture(uEddies, pos * 18. + eddy.xyz * 0.27).a;
+    d *= 0.41 + 0.62 * clumps + 1.12 * eddy.a * eddy.a;
     float fade = exp(-t * 1.9) * smoothstep(0.02, 0.12, t);
     float d2 = d * d;
     vec3 c = mix(uColA, uColB, smoothstep(0.35, 0.95, d));
-    acc += c * (d2 + uGas * d2 * d2 * 1.2) * fade * stepLen;
+    vec3 hot = vec3(1.62, 0.64, 0.18);
+    c = mix(c, hot, smoothstep(0.70, 1.04, d) * uGas);
+    acc += c * (d2 + uGas * d2 * d2 * 0.72) * fade * stepLen;
   }
   fragColor = vec4(acc * uGlow, 1.0);
 }`;
@@ -106,12 +112,15 @@ const OBJ_ANIMATE = `
 uniform float uStarVis, uGalVis;
 vec3 animate(vec3 p, vec4 x, inout vec3 col, inout float size) {
   float age = uTime - x.x;
+  // The nearest galaxies leave focus and disappear before they cross
+  // the lens. Without this a single sprite can fill the entire frame.
+  col *= smoothstep(0.023, 0.095, distance(p, uCamPos));
   if (x.w < 0.5) {
     float on = smoothstep(0.0, 0.06, age);
     float flash = age > 0.0 ? exp(-age * 2.4) * (x.y > 0.5 ? 12.0 : 4.0) : 0.0;
     float settle = mix(1.0, 0.55, smoothstep(0.0, 4.0, age));
     col *= on * (settle + flash) * uStarVis;
-    size *= 1.0 + min(flash, 8.0) * 0.35;
+    size *= 1.0 + min(flash, 8.0) * 0.20;
   } else {
     col *= uGalVis * smoothstep(0.0, 1.8, age);
   }
@@ -121,8 +130,10 @@ vec3 animate(vec3 p, vec4 x, inout vec3 col, inout float size) {
 const OBJ_SHADE = `
 vec4 shade(vec2 q, vec3 col, vec4 x) {
   if (x.w < 0.5) {
-    float g = exp(-0.5 * dot(q, q));
-    return vec4(col * g, g);
+    float r = length(q);
+    float g = exp(-2.7 * r * r);
+    float halo = 0.12 * exp(-1.6 * r) * (1.0 - smoothstep(2.0, 3.0, r));
+    return vec4(col * (1.6 * g + halo), g);
   }
   // A small galaxy, one of three kinds: a warm spheroid, a clumpy blue irregular (most
   // galaxies this early are still assembling) or an inclined disk with soft arms.
@@ -158,6 +169,7 @@ vec4 shade(vec2 q, vec3 col, vec4 x) {
 
 interface WebState {
   vol: Texture;
+  eddies: Texture;
   half: RenderTarget;
   objs: Sprites;
   sky: Sprites;
@@ -195,11 +207,11 @@ const DEG = Math.PI / 180;
  * quarter of a second ahead of it, so the rush is over as the music lands); then the camera
  * brakes smoothly to its closest point, low over the edge of the disk, and drifts back out.
  */
-const T_BRAKE = 69.8, T_LAND = 70.4, D_LAND = 1.8;
+const T_BRAKE = 69.8, T_LAND = 70.4, D_LAND = 1.98;
 const approachDist = (t: number) => (WEB_LEN - webTravel(t + 0.25)) / RHO;
 function galaxyDist(t: number) {
   if (t <= T_BRAKE) return approachDist(t);
-  if (t >= T_LAND) return keys(t, [[T_LAND, D_LAND], [78.6, 2.55, 'inOutSine'], [80.6, 2.6]]);
+  if (t >= T_LAND) return keys(t, [[T_LAND, D_LAND], [78.6, 2.78, 'inOutSine'], [80.6, 2.84]]);
   // A cubic that leaves the approach at its own speed and arrives at rest.
   const h = T_LAND - T_BRAKE, u = (t - T_BRAKE) / h;
   const d0 = approachDist(T_BRAKE), v0 = (d0 - approachDist(T_BRAKE - 0.01)) / 0.01;
@@ -232,7 +244,7 @@ function galaxyView(t: number): { pos: Vec3; target: Vec3; roll: number; fov: nu
 const galaxySpin = (t: number) => -0.02 * (t - B_MW.start);
 
 /** Sub-frame samples for the rush into the galaxy (the rest of the flight is slow enough for one). */
-const RUSH = (time: number) => (time > 69.0 && time < T_LAND + 0.05 ? 3 : 1);
+const RUSH = (time: number) => (time > B_GAL.start + 2 && time < T_LAND + 0.05 ? 3 : 1);
 /** Steps through the galaxy's disk: fewer in each of the rush's sub-frames, which average out. */
 const galaxySteps = (time: number) => (RUSH(time) > 1 ? 18 : 40);
 
@@ -311,9 +323,9 @@ function webShot(): Shot<WebState> {
         d.extra!.set([r.range(62.5, 67), 0, r.next(), 1], i * 4);
         i++;
       }
-      const objs = new Sprites(e, d, { animate: OBJ_ANIMATE, shade: OBJ_SHADE, minPixels: 0.7, maxPixels: 1200 });
+      const objs = new Sprites(e, d, { animate: OBJ_ANIMATE, shade: OBJ_SHADE, minPixels: 0.7, maxPixels: 90 });
       const sky = new Sprites(e, starSphere(rng(9), { count: 6000, brightness: 0.25 }));
-      return { vol, half: scratch(e, 0.5), objs, sky, cam, path, galaxy: galaxyOf(e), gcam: new Camera({ near: 0.01, far: 100 }) };
+      return { vol, eddies: noiseVolume(e.gl, { seed: 86 }), half: scratch(e, 0.68), objs, sky, cam, path, galaxy: galaxyOf(e), gcam: new Camera({ near: 0.01, far: 100 }) };
     },
     render(c, s) {
       const t = c.time;
@@ -325,11 +337,12 @@ function webShot(): Shot<WebState> {
       c.fullscreen(c.e.program(WEB, 'web'), {
         ...s.cam.uniforms(),
         uVol: s.vol,
+        uEddies: s.eddies,
         uGlow: keys(t, [[49, 1.1], [55, 1.5], [60, 2.3], [66, 2.2], [70, 1.6]]),
         uMarch: 1.1,
         uGas: lit,
-        uColA: [0.10 + 0.1 * lit, 0.04 + 0.12 * lit, 0.22 + 0.25 * lit],
-        uColB: [0.45 + 0.3 * lit, 0.35 + 0.45 * lit, 0.9 + 0.2 * lit],
+        uColA: [0.045 + 0.02 * lit, 0.12 + 0.05 * lit, 0.39 + 0.04 * lit],
+        uColB: [0.22 + 0.18 * lit, 0.47 + 0.26 * lit, 0.85 + 0.25 * lit],
       });
       c.target.bind();
       c.fullscreen(c.e.program(WEB_COMPOSITE, 'web.comp'), { uSrc: s.half });

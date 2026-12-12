@@ -6,6 +6,29 @@ it. Releases start with v1.0 and are published on the
 here becomes the release notes. The working cuts before it (v0.1 to v0.4) are recorded below. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v1.2] - 2026-12-12
+
+The young Moon takes shape in a ring of hot debris. A cut puts it in the same place
+above a stormy sea. Much later, the camera returns to those headlands to find the sea gone.
+
+- **1:40 · The birth of the Moon.** The camera follows the impactor through a grazing
+  collision and a second encounter. At 1:48.6 the SWIFT simulation gives way to an
+  illustrated time lapse of the Moon forming from debris in orbit.
+- **2:00 · Life.** New underwater scenes follow microbes and a Cambrian predator.
+  In the shallows, Tiktaalik braces on its fins. On the plain, a tyrannosaur crosses
+  the setting Sun.
+- **3:06 · Civilization.** Ten dated captions follow ten chord changes from the grain
+  harvest to Sputnik. Uruk and Athens use new city models built in Blender. Listen for
+  the reed pressing into clay and the printing press between the wider scenes.
+- **3:49 · Apollo 11.** New details on Eagle catch the low sunlight as the lander
+  touches down. The camera looks up past the antenna to Earth.
+- **4:58 · A possible future.** The captions name the Milky Way and Andromeda and
+  leave their fate open. The [science and history notes](https://github.com/abhishekpradhan/the-arrow-of-time/blob/v1.2/docs/science-and-history.md)
+  trace the evidence and explain where the film imagines a scene.
+
+The engine now keeps motion blur on one side of each hard cut. The score adds breaking
+waves, thunder and quieter accents for the close-ups in the civilization sequence.
+
 ## [v1.1] - 2026-11-12
 
 A second pass over the picture, shot by shot, for cinematic quality. The cut, the captions, the
@@ -309,5 +332,6 @@ film's own.
   loudness mastering and analysis.
 - `npm run new` and the starter template.
 
+[v1.2]: https://github.com/abhishekpradhan/the-arrow-of-time/releases/tag/v1.2
 [v1.1]: https://github.com/abhishekpradhan/the-arrow-of-time/releases/tag/v1.1
 [v1.0]: https://github.com/abhishekpradhan/the-arrow-of-time/releases/tag/v1.0

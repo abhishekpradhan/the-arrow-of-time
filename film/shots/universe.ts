@@ -103,12 +103,14 @@ void path(vec3 p, vec4 x, inout vec3 col, inout float size, out vec3 a, out vec3
   }
   // A shell reads as a ring: it glints most where the line of sight grazes it.
   vec3 toCam = normalize(uCamPos - wp);
-  float graze = 1.0 - pow(dot(toCam, wp / max(r, 1e-4)), 2.0);
-  lit *= 0.3 + 0.7 * graze;
+  float facing = dot(toCam, wp / max(r, 1e-4));
+  float graze = 1.0 - facing * facing;
+  lit *= (0.3 + 0.7 * graze) * smoothstep(0.38, 0.97, uFall0);
   // The point, once it is there, lights the dust around it as a lamp would.
   float lamp = uLamp / (r * r + 0.03);
   float tw = 0.65 + 0.35 * sin(uTime * (0.8 + 2.4 * x.w) + x.x * 60.0);
-  vec3 cold = vec3(0.5, 0.6, 1.0), glint = mix(vec3(0.8, 0.88, 1.0), vec3(0.95, 0.9, 0.86), uHeat);
+  vec3 cold = vec3(0.35, 0.58, 1.0);
+  vec3 glint = mix(vec3(0.48, 0.74, 1.0), vec3(1.0, 0.68, 0.34), max(uHeat, smoothstep(0.79, 0.93, x.z)));
   col = col.r * (cold * uAmbient * tw + glint * lit + mix(vec3(0.9, 0.93, 1.0), vec3(1.0, 0.66, 0.3), uHeat) * lamp);
   // Depth of field: the lens is focused on the centre, and the blur circle grows away from it.
   float z = -(uView * vec4(wp, 1.0)).z;
@@ -130,23 +132,38 @@ void main() {
   vec2 p = centered(vUv, uAspect);
   vec3 rd = camRay(p);
   vec3 col = vec3(0.0);
-  // The thinnest haze among the dust, lit by the same shells: each one a soft ring, brightest
-  // at its limb where the line of sight runs along it.
+  // Look through a fold in a thin veil of dust. Consecutive slices
+  // catch the light at different depths as the lens moves past.
   float tc = max(dot(-uCamPos, rd), 0.0);
-  vec3 near = uCamPos + rd * tc;
-  float b = length(near);
-  float wisp = 0.55 + 0.9 * fbm(near * 1.1 + vec3(0.0, uGTime * 0.01, 3.0), 4);
-  float ring = 0.0;
-  for (int i = 0; i < ${SHELLS}; i++) {
-    float R = uShellR[i];
-    float w = 0.02 + 0.03 * R;
-    float inside = smoothstep(R + w, R - w, b);
-    float chord = inversesqrt(max(1.0 - b * b / max(R * R, 1e-4), 0.0) + 2.0 * w / max(R, 1e-3));
-    float q = (b - R) / (0.004 + 0.012 * R);
-    ring += uShellA[i] * (0.3 * inside * w * chord + 0.08 * exp(-q * q));
+  float b = length(uCamPos + rd * tc);
+  float k = max(0.013, uFall);
+  vec3 straight = vec3(0.0);
+  for (int j = 0; j < 12; j++) {
+    float z = (float(j) - 5.5) * 0.23;
+    vec3 pos = (uCamPos + rd * (tc + z * k)) / k;
+    vec2 f = rot2(-0.30) * pos.xy;
+    float x = f.x * 0.81;
+    float y = f.y - 0.25 * sin(1.65 * x + z + 0.13 * uGTime) - 0.28 * z;
+    vec3 q = vec3(x, y, z) + vec3(0.012 * uGTime, 0.0, 0.0);
+    float fold = gfbm(q * vec3(0.89, 1.5, 0.48), 5);
+    q.y += 0.64 * fold;
+    float fibre = gfbm(q * vec3(2.6, 12.0, 2.0), 5);
+    float w = abs(q.y + 0.089 * fibre);
+    float thick = exp(-w * 4.0) + 2.4 * exp(-w * 46.0) + 6.0 * exp(-w * 228.0);
+    float grain = fbm(q * vec3(6, 42, 1), 4);
+    float r = length(pos) * k;
+    float wave = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float d = r - uShellR[i];
+      wave += uShellA[i] * exp(-abs(d) * 4.6);
+    }
+    float glow = (0.14 + 0.86 * wave) * exp(-z*z - 0.26*x*x);
+    float gold = smoothstep(-0.16, 0.25, fold - 0.21 * z + 0.08 * x);
+    vec3 tint = mix(vec3(0.15,0.54,1.0), vec3(1,0.47,0.115), max(uHeat,gold));
+    straight = straight * exp(-0.36 * thick * grain)
+      + tint * glow * thick * (0.047 + 1.8 * grain * grain);
   }
-  vec3 tint = mix(vec3(0.3, 0.42, 0.95), vec3(1.0, 0.62, 0.3), uHeat);
-  col += tint * ring * wisp * uHaze;
+  col += straight * uHaze * smoothstep(-0.49, -0.10, p.y);
   // The collapsing field glows as it tightens.
   float gr = 0.02 + 1.6 * uFall;
   col += mix(vec3(0.5, 0.62, 1.0), vec3(1.0, 0.74, 0.45), uHeat) * uGlow * exp(-b * b / (gr * gr));
@@ -168,8 +185,11 @@ function prologue(): Shot<{ dust: Streaks; cam: Camera }> {
       for (let i = 0; i < n; i++) {
         // A dense heart with a thinner cloud around and behind the camera.
         let p: [number, number, number];
-        if (r.next() < 0.8) p = [r.gauss() * 2.05, r.gauss() * 2.05, r.gauss() * 2.05];
-        else {
+        if (r.next() < 0.74) {
+          const x = r.gauss() * 2.15, z = r.gauss() * 0.78;
+          const h = 0.22 * Math.sin(1.38 * x + z) + 0.28 * z + 0.155 * r.gauss();
+          p = [0.955 * x - 0.296 * h, 0.296 * x + 0.955 * h, z];
+        } else {
           const dir = r.onSphere(), rr = 7.5 * Math.cbrt(r.next());
           p = [dir[0] * rr, dir[1] * rr, dir[2] * rr];
         }
@@ -200,7 +220,7 @@ function prologue(): Shot<{ dust: Streaks; cam: Camera }> {
       c.fullscreen(c.e.program(PROLOGUE, 'prologue'), {
         ...s.cam.uniforms(),
         uPoint: point,
-        uHaze: held ? 0 : 0.16,
+        uHaze: held ? 0 : 0.32 * prog(t, cues.firstTick, cues.firstTick + 3.5, 'inOutSine') * (1 - 0.42 * riser),
         uHeat: heat,
         uFall: fall,
         uGlow: held ? 0 : 0.05 * riser * riser / (0.05 + fall),
@@ -216,15 +236,15 @@ function prologue(): Shot<{ dust: Streaks; cam: Camera }> {
           uFall1: collapseAt(t + half),
           uShells: a.filter((v) => v > 0.002).length,
           uAmbient: 0.0032 * prog(t, 0, 1.5, 'inOutSine') * (1 + 0.5 * prog(t, 8, 12, 'inOutSine') + 0.5 * riser),
-          uLamp: 0.02 * point,
-          uFocus: dist,
-          uAperture: 0.028,
+          uLamp: 0.009 * point,
+          uFocus: dist + 0.85 * (1 - riser) * Math.cos(0.46 * t),
+          uAperture: 0.042,
           uHeat: heat,
           uShellR: r,
           uShellA: a,
         },
         // The field brightens as it tightens, but far less than its density climbs.
-        { blend: 'add', brightness: 1.65 * Math.min(1, Math.pow(fall / 0.4, 1.15)) },
+        { blend: 'add', brightness: 0.78 * Math.min(1, Math.pow(fall / 0.4, 1.15)) },
       );
     },
   };
@@ -242,12 +262,6 @@ const BANG = cues.bang;
 const INFL = beat('inflation'), ELEM = beat('elements'), CMB = beat('cmb');
 const CLEAR = cues.cmbClear;
 const TITLE = T.titleCards[0];
-/** The part of the sky first light breaks from (world direction; the flight is along +z). */
-const FIRST_LIGHT: Vec3 = (() => {
-  const d = [0.1, 0.1, 1], l = Math.hypot(d[0], d[1], d[2]);
-  return [d[0] / l, d[1] / l, d[2] / l] as Vec3;
-})();
-
 /** Speed of the flight through the plasma (units per second). */
 function flightSpeed(time: number): number {
   const s = time - BANG;
@@ -259,8 +273,8 @@ function flightSpeed(time: number): number {
   return Math.exp(keys(time, [
     [i0, Math.log(0.15)],
     [INFL.start + 0.3, Math.log(1.2), 'inSine'],
-    [INFL.start + 2.4, Math.log(30)],
-    [INFL.start + 3.3, Math.log(30)],
+    [INFL.start + 2.4, Math.log(13)],
+    [INFL.start + 3.3, Math.log(13)],
     [INFL.end - 0.6, Math.log(1.2), 'inOutSine'],
     [INFL.end + 0.6, Math.log(0.3), 'outSine'],
     [CMB.start, Math.log(0.22)],
@@ -270,16 +284,23 @@ function flightSpeed(time: number): number {
 
 const FLIGHT = (() => {
   const dt = 1 / 480, n = Math.ceil((CMB.end + 1.5 - BANG) / dt) + 2;
-  const tab = new Float64Array(n);
-  for (let i = 1; i < n; i++) tab[i] = tab[i - 1] + 0.5 * (flightSpeed(BANG + (i - 1) * dt) + flightSpeed(BANG + i * dt)) * dt;
-  return { dt, tab };
+  const tab = new Float64Array(n), plasma = new Float64Array(n);
+  // Integrate the velocity in stretched coordinates. Stretching all the
+  // accumulated travel with the current speed made the camera reverse.
+  const drift = (v: number) => v / (1 + 0.55 * v);
+  for (let i = 1; i < n; i++) {
+    const a = flightSpeed(BANG + (i - 1) * dt), b = flightSpeed(BANG + i * dt);
+    tab[i] = tab[i - 1] + 0.5 * (a + b) * dt;
+    plasma[i] = plasma[i - 1] + 0.5 * (drift(a) + drift(b)) * dt;
+  }
+  return { dt, tab, plasma };
 })();
 
 /** Distance flown through the plasma by `time`. */
-function flightTravel(time: number): number {
+function flightTravel(time: number, table = FLIGHT.tab): number {
   const u = Math.max(0, (time - BANG) / FLIGHT.dt);
   const i = Math.min(Math.floor(u), FLIGHT.tab.length - 2);
-  return FLIGHT.tab[i] + (FLIGHT.tab[i + 1] - FLIGHT.tab[i]) * (u - i);
+  return table[i] + (table[i + 1] - table[i]) * (u - i);
 }
 
 /** Temperature (on the fire ramp), light and density of the plasma at `time`. */
@@ -316,21 +337,21 @@ function plasmaAt(time: number) {
     [CMB.end + 0.6, 0.015, 'outQuad'],
   ]);
   const clearing = prog(time, CLEAR - 0.3, CLEAR + 1.5, 'inOutSine');
-  // First light comes from one part of the sky and spreads until it is the whole of it.
-  const first = time > CMB.start;
+  // Recombination happens throughout the plasma. The last scattering surface
+  // comes into view in every direction as the free electrons disappear.
   return {
     heat,
     power,
     // Behind the clouds a deeper amber; once they have gone, the sky itself.
     glowHeat: heat - 0.2 * (1 - Math.exp(-0.8 * s)) * (1 - 0.8 * clearing),
-    glowDir: (first ? FIRST_LIGHT : [0, 0, 1]) as Vec3,
-    ahead: first ? keys(time, [[CLEAR - 1.2, 0], [CLEAR + 0.5, 0.85, 'inOutSine'], [CLEAR + 3.2, 0, 'inOutSine']]) : Math.exp(-0.9 * s),
-    aheadW: first ? keys(time, [[CLEAR - 1.2, 0.25], [CLEAR + 0.5, 0.6], [CLEAR + 3.2, 5, 'inQuad']]) : 0.08 + 0.05 * s,
+    glowDir: [0, 0, 1] as Vec3,
+    ahead: Math.exp(-0.9 * s),
+    aheadW: 0.08 + 0.05 * s,
     calm: prog(s, 0.8, 3.2, 'inOutSine') * (1 - prog(time, TITLE.end - 1, TITLE.end + 1, 'inOutSine')),
     // The fog thins to nothing: the universe turns transparent.
     dens: 1 - prog(time, CLEAR - 0.2, CLEAR + 2.6, 'inOutSine'),
-    mottle: prog(time, CLEAR + 0.2, CLEAR + 3, 'inOutSine'),
-    yaw: 0.24 * prog(time, CMB.start, CMB.end + 0.6, 'inOutSine'),
+    mottle: prog(time, CLEAR - 0.1, CLEAR + 2.5, 'inOutSine'),
+    yaw: 0.115 * prog(time, CMB.start, CMB.end + 0.6, 'inOutSine'),
     roll: 0.25 + 0.012 * s,
   };
 }
@@ -347,7 +368,7 @@ void main() {
   vec4 pl = 0.25 * (texture(uPlasma, vUv + px * vec2(1.0, 0.4)) + texture(uPlasma, vUv + px * vec2(-0.4, 1.0))
                   + texture(uPlasma, vUv + px * vec2(-1.0, -0.4)) + texture(uPlasma, vUv + px * vec2(0.4, -1.0)));
   vec3 col = pl.rgb;
-  // The place it all came from, dead ahead: blinding in the first instant, and seen through
+  // Brief forward glare in the lens, seen through
   // the gaps between the clouds (alpha is what the plasma lets through).
   col += vec3(1.0, 0.94, 0.82) * uCore * exp(-length(p) / uCoreW) * (0.2 + 0.8 * pl.a);
   fragColor = vec4(col, 1.0);
@@ -375,8 +396,7 @@ void path(vec3 p, vec4 x, inout vec3 col, inout float size, out vec3 a, out vec3
 }`;
 
 // The first nuclei, close to the lens: protons (gold) and neutrons (pale blue), alone, in pairs,
-// and, one after another through the beat, four of them falling together into helium with a
-// flash. Only a thin slab is in focus; the rest are soft discs.
+// and in the deuterium–tritium channel for helium-4. Only a thin slab is in focus.
 const NUCLEI_LEN = 30;
 const NUCLEI_FOCUS = 4.5;
 /** Helium forms between these times, a nucleus at a time. */
@@ -438,14 +458,17 @@ vec4 shade(vec2 q, vec3 col, vec4 x) {
     // Deuterium: a proton and a neutron.
     c = nucleon(q0, u * RHO * 0.9, c2, PROTON, aa) + nucleon(q0, -u * RHO * 0.9, c2, NEUTRON, aa);
   } else {
-    // Helium: two of each, falling together at their moment in the beat.
-    float tf = mix(uFuse0, uFuse1, x.x);
-    float into = smoothstep(tf - 1.5, tf, uTime);
-    float a = RHO * mix(2.3 + 0.25 * sin(uTime * 1.3 + x.z * 20.0), 1.02, into * into);
-    c = nucleon(q0, u * a, c2, PROTON, aa) + nucleon(q0, -u * a, c2, PROTON, aa)
-      + nucleon(q0, v * a, c2, NEUTRON, aa) + nucleon(q0, -v * a, c2, NEUTRON, aa);
-    // The flash of binding energy, and its ring.
-    float since = uTime - tf;
+    // One primordial pathway. A deuteron (pn) and triton (pnn) approach,
+    // bind as helium-4 (ppnn) and release the surplus neutron.
+    float since = uTime - mix(uFuse0, uFuse1, x.x);
+    float approach = smoothstep(-1.85, 0.0, since);
+    float sep = mix(1.56, 0.48, approach);
+    float side = mix(0.52, 0.44, approach);
+    vec2 pairAxis = u * sep, arm = v * side;
+    c = nucleon(q0, pairAxis + arm, c2, PROTON, aa) + nucleon(q0, pairAxis - arm, c2, NEUTRON, aa)
+      + nucleon(q0, -pairAxis - arm, c2, PROTON, aa) + nucleon(q0, -pairAxis + arm, c2, NEUTRON, aa);
+    vec2 eject = -pairAxis - 0.79 * u + (0.64 * v - 0.77 * u) * max(0.0, since) * 6.6;
+    c += nucleon(q0, eject, c2, NEUTRON, aa) * (1.0 - smoothstep(0.1, 0.26, since));
     if (since > 0.0) {
       float d = length(q0);
       float s2 = 0.5 + c2;
@@ -494,14 +517,14 @@ function medium(e: Engine): Medium {
     const a = r.next() * Math.PI * 2, rr = 0.4 + 6.5 * Math.sqrt(r.next());
     nuclei.position.set([rr * Math.cos(a), rr * Math.sin(a), r.next() * NUCLEI_LEN], i * 3);
     nuclei.color.set([r.range(0.4, 0.8), 0, 0], i * 3);
-    nuclei.size[i] = r.range(0.1, 0.15);
-    nuclei.extra!.set([r.next(), r.next(), r.next(), r.next()], i * 4);
+    nuclei.size[i] = r.range(0.078, 0.12);
+    nuclei.extra!.set([r.next(), r.next(), r.next(), r.next() * 0.815], i * 4);
   }
   // One helium nucleus forms in the plane of focus, left of centre, in the middle of the beat.
   const [f0, f1] = FUSE;
-  nuclei.position.set([1.35, 0.42, (flightTravel(HERO_FUSION) + NUCLEI_FOCUS + 0.1) % NUCLEI_LEN], 0);
-  nuclei.color.set([0.85, 0, 0], 0);
-  nuclei.size[0] = 0.15;
+  nuclei.position.set([1.18, 0.29, (flightTravel(HERO_FUSION) + NUCLEI_FOCUS + 0.1) % NUCLEI_LEN], 0);
+  nuclei.color.set([1.1, 0, 0], 0);
+  nuclei.size[0] = 0.247;
   nuclei.extra!.set([(HERO_FUSION - f0) / (f1 - f0), 0.3, 0.55, 0.9], 0);
   m = {
     target: scratch(e, 0.75),
@@ -526,7 +549,7 @@ function drawPlasma(c: ShotContext, m: Medium) {
   m.target.bind();
   c.fullscreen(c.e.program('#include <arrow-of-time/universe-plasma>', 'plasma'), {
     uNoise: m.noise,
-    uTravel: travel,
+    uTravel: flightTravel(time, FLIGHT.plasma),
     uSpeed: speed,
     uSeed: (time * 977) % 13,
     uHeat: P.heat,
@@ -585,14 +608,13 @@ export function universeShots(): Shot[] {
  * project.ts. Return {} outside them so other shots keep the film's look.
  */
 export function universeLook(time: number): Partial<Look> {
-  // The collapsing field is a glowing ball, and a ball streaks into a bar: take the anamorphic
-  // streak away while it shrinks, and give it back to the point that is left.
-  if (time > HUSH - 1.6 && time < HUSH) return { streak: 0.35 * (1 - prog(time, HUSH - 1.6, HUSH - 0.9, 'inOutSine')) };
+  if (time < BANG) return { bloom: 0.13 };
+  if (time < TITLE.start) return { exposure: -0.65 * (1 - prog(time, BANG, TITLE.start, 'inOutSine')) };
   // The main title sits on the fire: a soft scrim under it, as the chapter cards have.
   const title = T.titleCards[0];
   if (time > title.start && time < title.end) {
     const on = prog(time, title.start, title.start + 2.4, 'inOutSine') * (1 - prog(time, title.end - 1.6, title.end, 'inOutSine'));
-    return { scrim: 0.55 * on, scrimCenter: [0.5, 0.54], scrimRadius: [0.62, 0.3] };
+    return { scrim: 0.91 * on, scrimCenter: [0.5, 0.54], scrimRadius: [0.62, 0.3] };
   }
   return {};
 }

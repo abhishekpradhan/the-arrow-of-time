@@ -3,127 +3,19 @@ import {
   Camera,
   Planet,
   Sprites,
-  allocSprites,
-  blackbody,
   keys,
-  loadEarth,
   prog,
   rng,
-  smoothstep,
   starSphere,
   v3,
-  type EarthMaps,
   type RenderTarget,
   type Shot,
-  type SpriteData,
   type Vec3,
 } from '@engine';
 import type { Look } from '@engine';
-import { beat, cues, scratch, span, timeline } from '../lib';
+import { beat, cues, scratch, span } from '../lib';
+import { basin } from './sun';
 import { endShots } from './end';
-
-const COPY_ADD = `
-in vec2 vUv; out vec4 fragColor;
-uniform sampler2D uSrc;
-void main() { fragColor = vec4(texture(uSrc, vUv).rgb, 1.0); }`;
-
-// ------------------------------------------------------------------ the clock keeps ticking
-const DIAL = `
-#include <common>
-#include <stars>
-in vec2 vUv; out vec4 fragColor;
-uniform vec2 uRes; uniform float uAspect, uGTime, uHand, uPrev, uGhost, uVis;
-uniform float uAge[6];                    // seconds since each tick (negative: not yet)
-// A hair line: 1 on the line, falling off over about a pixel.
-float hair(float d, float w) { return exp(-d * d / (w * w)); }
-float handAt(vec2 p, float a, float px, float R) {
-  vec2 hd = vec2(sin(a), cos(a));
-  float along = dot(p, hd);
-  float perp = abs(dot(p, vec2(hd.y, -hd.x)));
-  // A needle that tapers to its tip, with a short counterweight behind the pivot.
-  float w = px * mix(1.5, 0.7, saturate(along / R));
-  return hair(perp, w) * smoothstep(-0.052, -0.046, along) * smoothstep(R - 0.02, R - 0.03, along)
-       + hair(perp, px * 2.2) * smoothstep(-0.05, -0.044, along) * smoothstep(-0.018, -0.024, along) * 0.7;
-}
-void main() {
-  vec2 p = centered(vUv, uAspect);
-  float px = 1.0 / uRes.y;
-  vec3 col = starField(p, px, uGTime, 21.0, 0.35);
-  p.y -= 0.05;                            // the dial sits a little high: its line goes underneath
-  float r = length(p);
-  float a = atan(p.x, p.y);               // 0 at 12 o'clock, clockwise
-  float R = 0.24;
-  // The bezel: a fine ring with a hairline inside it.
-  float ring = hair(r - R, px * 1.2) * 0.4 + hair(r - (R - 0.03), px * 0.8) * 0.1;
-  // Sixty marks; every fifth is longer and brighter, and twelve o'clock is a double stroke.
-  float sa = mod(a + PI / 60.0, TAU / 60.0) - PI / 60.0;
-  float fa = mod(a + PI / 12.0, TAU / 12.0) - PI / 12.0;
-  float minor = hair(sa * r, px * 0.9) * band(r, R - 0.014, R - 0.006, px * 1.5) * 0.3;
-  float major = hair(fa * r, px * 1.3) * band(r, R - 0.026, R - 0.006, px * 1.5) * 0.85 * step(0.2, abs(a));
-  float twelve = (hair(abs(a * r) - px * 3.0, px * 1.1)) * band(r, R - 0.026, R - 0.006, px * 1.5) * step(abs(a), 0.2) * 0.85;
-  float marks = max(minor, max(major, twelve));
-  // The second hand, and the ghost of where it stood a moment ago.
-  float hand = handAt(p, uHand, px, R) + handAt(p, uPrev, px, R) * 0.22 * uGhost;
-  // Each tick sends a faint ring out from the bezel.
-  float ripple = 0.0;
-  for (int i = 0; i < 6; i++) {
-    float age = uAge[i];
-    if (age < 0.0) continue;
-    ripple += hair(r - (R + 0.012 + 0.11 * age), px * (1.5 + 14.0 * age)) * exp(-age * 2.6) * 0.22;
-  }
-  vec3 ivory = vec3(0.88, 0.82, 0.72);
-  col += ivory * (ring + marks * 0.7 + hand * 0.95 + ripple) * uVis;
-  // The pivot: a small warm light, where the pale blue dot was.
-  col += vec3(1.0, 0.88, 0.7) * (exp(-r / (px * 2.5)) * 0.7 + exp(-r / 0.02) * 0.03) * uVis;
-  fragColor = vec4(col, 1.0);
-}`;
-
-function turn(): Shot {
-  const b = beat('turn');
-  // The hand jumps on each tick of the resumed clock, and settles with a small rebound.
-  const tickTimes = [0, 1.5, 2.5, 3.5, 4.5, 5.5].map((d) => cues.resumeTick + d);
-  const STEP = (Math.PI * 2) / 60;
-  return {
-    ...span('turn', { dIn: 0.6, dOut: 1.6 }),
-    render(c) {
-      let k = 0, n = 0, last = -1;
-      for (const tt of tickTimes) {
-        if (c.time < tt) continue;
-        const dt = c.time - tt;
-        k += 1 - Math.exp(-dt * 26) * Math.cos(dt * 38);
-        n++;
-        last = dt;
-      }
-      c.fullscreen(c.e.program(DIAL, 'dial'), {
-        uHand: (k + 44) * STEP,
-        uPrev: (n + 43) * STEP,
-        uGhost: last >= 0 ? Math.exp(-last * 5) : 0,
-        uAge: tickTimes.map((tt) => (c.time >= tt ? c.time - tt : -1)),
-        uVis: prog(c.time, b.start, b.start + 1.2, 'inOutSine'),
-      });
-    },
-  };
-}
-
-// ------------------------------------------------------------------ Mars
-function mars(): Shot<{ planet: Planet; cam: Camera; sky: Sprites }> {
-  return {
-    ...span('mars', { dIn: 1.6, dOut: 1.0 }),
-    setup: (e) => ({ planet: new Planet(e), cam: new Camera({ fov: 32 }), sky: new Sprites(e, starSphere(rng(220), { count: 8000, brightness: 0.35 })) }),
-    render(c, s) {
-      const t = c.time - beat('mars').start;
-      const tf = prog(t, 0.8, 7.2, 'inOutSine');
-      s.cam.set({ pos: [0.2, 0.2, keys(t, [[-1, 3.8], [9, 3.3]])], target: [0.25, 0.02, 0] });
-      s.sky.draw(s.cam, c.time, {}, { sky: true });
-      s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, spin: c.time * 0.05, tilt: 0.44, sunDir: [-0.7, 0.3, 0.65], seed: 31,
-        mars: 1, terraform: tf, veg: prog(t, 3, 8, 'inOutSine'), ocean: tf, oceanColor: [0.02, 0.08, 0.18], ice: 0.12 + 0.05 * tf,
-        clouds: 0.05 + 0.4 * tf, cloudT: c.time * 0.03, atmo: 0.35 + 0.55 * tf,
-        atmoColor: [0.85 - 0.55 * tf, 0.55 - 0.0 * tf, 0.45 + 0.55 * tf], glint: 0.15,
-      });
-    },
-  };
-}
 
 // ------------------------------------------------------------------ the constellations dissolve
 // Big Dipper stars: position (deg, RA-offset x cos dec, dec offset) and proper motion (mas/yr).
@@ -144,36 +36,29 @@ const DRIFT = `
 in vec2 vUv; out vec4 fragColor;
 uniform vec2 uRes; uniform float uAspect, uGTime;
 uniform vec2 uNow[7], uThen[7];
-uniform float uMag[7], uLines, uGhost, uTrail;
+uniform float uMag[7], uLines, uSky, uTrail;
 // Distance to the segment a-b (x) and how far along it the nearest point is, 0..1 (y).
-vec2 seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = saturate(dot(pa, ba) / dot(ba, ba)); return vec2(length(pa - ba * h), h); }
+vec2 seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = saturate(dot(pa, ba) / max(dot(ba, ba),1e-10)); return vec2(length(pa - ba * h), h); }
 void main() {
   vec2 p = centered(vUv, uAspect);
   float px = 1.0 / uRes.y;
   vec3 col = vec3(0.0);
-  // The figure as a star chart draws it: hair lines that stop short of the stars. Under it,
-  // dotted, the shape we know today.
+  // Let the familiar figure appear once, then leave the stars to move.
   int A[7] = int[7](0, 1, 2, 3, 4, 5, 3);
   int B[7] = int[7](1, 2, 3, 4, 5, 6, 0);
-  float ln = 0.0, gh = 0.0;
+  float ln = 0.0;
   for (int i = 0; i < 7; i++) {
     vec2 a = uNow[A[i]], b = uNow[B[i]];
     vec2 d = seg(p, a, b);
     float len = length(b - a);
     float gap = smoothstep(0.011, 0.016, d.y * len) * smoothstep(0.011, 0.016, (1.0 - d.y) * len);
     ln += exp(-pow(d.x / (px * 1.0), 2.0)) * gap;
-    a = uThen[A[i]]; b = uThen[B[i]];
-    d = seg(p, a, b);
-    len = length(b - a);
-    float dots = smoothstep(0.35, 0.5, abs(fract(d.y * len / 0.011) - 0.5) * 2.0);
-    gh += exp(-pow(d.x / (px * 1.0), 2.0)) * (1.0 - dots);
   }
-  col += vec3(0.5, 0.65, 0.95) * min(ln, 1.0) * 0.3 * uLines;
-  col += vec3(0.85, 0.72, 0.5) * min(gh, 1.0) * 0.16 * uGhost;
+  col += vec3(0.47,0.64,1.) * min(ln,1.) * 0.106*uLines;
   for (int i = 0; i < 7; i++) {
     vec2 q = p - uNow[i];
     float d = length(q);
-    float b = pow(2.512, -(uMag[i] - 1.5)) * 6.0;
+    float b = pow(2.512, -(uMag[i] - 1.5)) * 8.5;
     vec3 tint = blackbody(i == 0 ? 4700.0 : 9500.0);
     // The path each star has travelled, fading back towards where it began.
     vec2 tr = seg(p, uThen[i], uNow[i]);
@@ -183,7 +68,7 @@ void main() {
     float glint = (exp(-abs(q.y) / (px * 0.8)) * exp(-abs(q.x) / (px * 9.0)) + exp(-abs(q.x) / (px * 0.8)) * exp(-abs(q.y) / (px * 9.0))) * 0.05;
     col += tint * b * (exp(-d * d / (2.0 * sig * sig)) + exp(-d / (px * 5.0)) * 0.05 + glint);
   }
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(col*uSky, 1.0);
 }`;
 
 // Field stars wander too, each trailing the last third of its journey like a long exposure.
@@ -227,9 +112,16 @@ vec4 shade(vec2 q, vec3 col, vec4 x) {
   return vec4(col * g, g);
 }`;
 
-function drift(): Shot<{ sky: Sprites; cam: Camera }> {
+// A continuous move from the pale blue dot to a sunset on Mars, then up
+// past the rim of the canyon. The Big Dipper is still there when night falls.
+function mars(): Shot<{ sky: Sprites; cam: Camera }> {
+  const start = beat('turn').start;
+  const next = beat('drift').start;
   return {
-    ...span('drift', { dIn: 1.0, dOut: 1.0 }),
+    ...span('drift', { dIn: 1.2, dOut: 1.0 }),
+    id: 'mars',
+    start: start - 0.6,
+    motionBlur: 2,
     setup(e) {
       // Most stars are far away and barely move in a hundred thousand years; the few near ones
       // cross the sky.
@@ -242,21 +134,31 @@ function drift(): Shot<{ sky: Sprites; cam: Camera }> {
       return { sky: new Sprites(e, d, { animate: WANDER, shade: WANDER_SHADE }), cam: new Camera({ fov: 40 }) };
     },
     render(c, s) {
-      const t = c.time - beat('drift').start;
-      const years = keys(t, [[-0.5, 0], [0.8, 0], [6.2, 120000, 'inOutSine']]);
-      const scale = 0.017; // screen units per degree
-      const now = DIPPER.map((st) => [(st.x + (st.pmx * years) / 3.6e6) * scale, (st.y + (st.pmy * years) / 3.6e6) * scale + 0.04]).flat();
-      const then = DIPPER.map((st) => [st.x * scale, st.y * scale + 0.04]).flat();
-      s.cam.set({ pos: [0, 0, 0], target: [0, 0.1, -1] });
-      s.sky.draw(s.cam, c.time, { uYears: years }, { sky: true, brightness: 0.7 });
+      const t = c.time - next;
+      const track = prog(c.time, start - 1, next + 0.6, 'inOutSine');
+      const tilt = prog(t, -2.65, 1.65, 'inOutSine');
+      const rise = prog(c.time, cues.resumeTick - 0.7, beat('mars').start + 0.75, 'inOutSine');
+      const night = prog(t, -2.35, 0.01, 'inOutSine');
+      c.fullscreen(c.e.program('#include <arrow-of-time/mars>', 'mars'), {
+        uDay: rise * (1 - night), uTilt: tilt, uTrack: track, uSunset: 1 - track,
+        uWalk: Math.min(9.5, Math.max(0, c.time - cues.resumeTick)),
+      });
+      const sky = prog(t, -0.88, 0.85, 'inOutSine');
+      if (!sky) return;
+      const years = keys(t, [[-0.5, 0], [0.8, 0], [5.55, 100000, 'inOutSine']]);
+      const scale = 0.026; // screen units per degree, north up and east (increasing RA) left
+      const now = DIPPER.map((st) => [-(st.x + (st.pmx * years) / 3.6e6) * scale, (st.y + (st.pmy * years) / 3.6e6) * scale + 0.026 + (1 - tilt) * 0.37]).flat();
+      const then = DIPPER.map((st) => [-st.x * scale, st.y * scale + 0.026 + (1 - tilt) * 0.37]).flat();
+      s.cam.set({ pos: [0, 0, 0], target: [0, 0.1 - (1 - tilt) * 0.28, -1] });
+      s.sky.draw(s.cam, c.time, { uYears: years }, { sky: true, brightness: 0.95 * sky });
       c.gl.enable(c.gl.BLEND);
       c.gl.blendFunc(c.gl.ONE, c.gl.ONE);
       c.fullscreen(c.e.program(DRIFT, 'drift'), {
         uNow: now,
         uThen: then,
         uMag: DIPPER.map((st) => st.m),
-        uLines: prog(t, 0.0, 1.0, 'inOutSine'),
-        uGhost: prog(t, 1.5, 3.0, 'inOutSine'),
+        uLines: prog(t, 0.0, 0.9, 'inOutSine') * (1 - prog(t, 1.45, 3.4, 'inOutSine')),
+        uSky: sky,
         uTrail: prog(t, 1.2, 3.0, 'inOutSine'),
       });
       c.gl.disable(c.gl.BLEND);
@@ -265,35 +167,6 @@ function drift(): Shot<{ sky: Sprites; cam: Camera }> {
 }
 
 // ------------------------------------------------------------------ Earth's oceans boil away
-function hotEarth(): Shot<{ planet: Planet; cam: Camera; sky: Sprites }> {
-  return {
-    ...span('hotearth', { dIn: 1.0, dOut: 1.0 }),
-    async setup(e) {
-      const maps = await loadEarth(e);
-      return { planet: new Planet(e, maps), cam: new Camera({ fov: 32 }), sky: new Sprites(e, starSphere(rng(234), { count: 8000, brightness: 0.3 })) };
-    },
-    render(c, s) {
-      const t = c.time - beat('hotearth').start;
-      const k = prog(t, 0.3, 6.3, 'inOutSine');
-      s.cam.set({ pos: [0.2, 0.3, keys(t, [[-1, 4.0], [7, 3.6]])], target: [-0.75, 0.1, 0] });
-      s.sky.draw(s.cam, c.time, {}, { sky: true });
-      s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, yaw: -0.6 - t * 0.02, spin: 0, tilt: 0.35, sunDir: [-0.65, 0.3, 0.7],
-        sunColor: [1.7 + 0.5 * k, 1.6 + 0.4 * k, 1.45 + 0.2 * k], earth: 1, desert: k, retreat: 0.02 + 0.85 * k,
-        clouds: 0.4 * (1 - k), cloudT: 0.9 + c.time * 0.01, atmo: 0.9 - 0.4 * k, atmoColor: [0.3 + 0.6 * k, 0.55 + 0.2 * k, 1.0 - 0.5 * k],
-        haze: 0.25 * k, hazeColor: [0.95, 0.75, 0.55], glint: 0.8,
-      });
-    },
-  };
-}
-
-// ------------------------------------------------------------------ red giant
-// The Sun as a red giant, ray-traced in AU (film/shaders/giant.glsl): giant convection cells
-// boiling on a strongly limb-darkened surface under an extended atmosphere of plumes and wind.
-// First it swells past the orbits of Mercury and Venus (each flares as it is swallowed); then
-// the view from a scorched, dried-out Earth, silhouetted against a star that fills half the sky
-// from 1.3 AU. The star is rendered in AU with the same camera orientation as the Earth-scale
-// camera, so they composite.
 const GIANT = '#include <arrow-of-time/giant>';
 
 const ORBITS = { mercury: 0.39, venus: 0.72, earth: 1.3 };
@@ -322,17 +195,15 @@ function redGiantSwell(): Shot<{ cam: Camera; sky: Sprites }> {
   const b = beat('redgiant');
   return {
     id: 'redgiant-swell',
-    start: b.start - 0.5,
-    end: b.start + 3.7,
-    fadeIn: 1.0,
-    fadeOut: 0.8,
+    start: b.start,
+    end: b.start + 3.1,
     setup: (e) => ({ cam: new Camera({ fov: 40, far: 100 }), sky: new Sprites(e, starSphere(rng(240), { count: 9000, brightness: 0.3 })) }),
     render(c, s) {
       const t = c.time - b.start;
       s.cam.set({
         pos: [keys(t, [[-1, -1.3], [4, -1.0]]), 0.45, keys(t, [[-1, 3.0], [4, 3.3]])],
         target: [keys(t, [[-1, -0.25], [4, -0.05]]), 0.0, 0.0],
-      });
+      }).pan(-0.2, -0.4 * (1 - prog(t, 0, 3.1, 'inOutSine'))); // Match the disc above the dry basin across the cut.
       s.sky.draw(s.cam, c.time, {}, { sky: true });
       const R = giantR(t);
       const flash = SWALLOWED.map((tE) => (t > tE ? Math.exp(-(t - tE) * 3.2) : 0));
@@ -345,7 +216,7 @@ function redGiantSwell(): Shot<{ cam: Camera; sky: Sprites }> {
   };
 }
 
-function redGiantEarth(): Shot<{ planet: Planet; cam: Camera; starCam: Camera; maps: EarthMaps }> {
+function redGiantEarth(): Shot<{ planet: Planet; cam: Camera; starCam: Camera }> {
   const b = beat('redgiant');
   // Earth at 1.3 AU; the star, 1 AU in radius, fills half the sky. The view is past Earth's
   // night side, toward the star's limb: Earth in silhouette against the boiling surface.
@@ -354,12 +225,9 @@ function redGiantEarth(): Shot<{ planet: Planet; cam: Camera; starCam: Camera; m
   return {
     id: 'redgiant-earth',
     start: b.start + 3.1,
-    end: b.end + 0.5,
-    fadeIn: 0.9,
-    fadeOut: 1.0,
-    async setup(e) {
-      const maps = await loadEarth(e);
-      return { maps, planet: new Planet(e, maps), cam: new Camera({ fov: 42 }), starCam: new Camera({ fov: 42, far: 100 }) };
+    end: b.end,
+    setup(e) {
+      return { planet: new Planet(e), cam: new Camera({ fov: 42 }), starCam: new Camera({ fov: 42, far: 100 }) };
     },
     render(c, s) {
       const t = c.time - b.start - 3.1;
@@ -383,7 +251,7 @@ function redGiantEarth(): Shot<{ planet: Planet; cam: Camera; starCam: Camera; m
         center: [0, 0, 0], radius: 1, spin: c.time * 0.03, tilt: 0.41, yaw: 2.2, sunDir: toStar,
         // Seen from behind: a black disc veined with the glow of its melting crust, ringed by
         // what is left of its air catching the star's light all the way round the limb.
-        sunColor: [2.6, 1.0, 0.42], earth: 1, desert: 1, retreat: 1, lava: 0.6, crust: 0.8,
+        sunColor: [2.6, 1.0, 0.42], lava: 0.6, crust: 0.8,
         nightGlow: 0.3, atmo: 0.7, atmoColor: [0.75, 0.6, 0.5], atmoHeight: 0.02, glint: 0,
       });
     },
@@ -414,18 +282,21 @@ void main() {
 
 function whiteDwarf(): Shot<{ half: RenderTarget; cam: Camera; sky: Sprites }> {
   return {
-    ...span('whitedwarf', { dIn: 1.0, dOut: 1.0 }),
+    ...span('whitedwarf', { dIn: 0, dOut: 0 }),
     setup: (e) => ({ half: scratch(e, 0.75), cam: new Camera({ fov: 38 }), sky: new Sprites(e, starSphere(rng(248), { count: 8000, brightness: 0.3 })) }),
     render(c, s) {
       const t = c.time - beat('whitedwarf').start;
       // The shell is still spreading as we arrive, and slows.
       const expand = keys(t, [[-0.5, 0.6], [6.5, 1.0, 'outQuad']]);
       const az = 0.6 + t * 0.05;
-      const el = 0.74;
-      const dist = 4.7;
-      // Nebula right of centre: the caption sits at lower left.
+      const el = 0.89 - t * 0.064;
+      const dist = 3.34 + 0.124 * t;
+      // Bring the remnant toward the centre as the shell clears the lens.
       s.cam.aspect = c.aspect;
-      s.cam.set({ pos: [Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist], target: [0, 0, 0] }).pan(-1.0, 0.03);
+      s.cam.set({
+        pos: [Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist],
+        target: [0, 0, 0], roll: 0.26 - t * 0.042,
+      }).pan(-0.76 + t * 0.096, 0.03);
       s.half.bind();
       c.fullscreen(c.e.program('#include <arrow-of-time/pneb>', 'pnebula'), { ...s.cam.uniforms(), uExpand: expand, uGain: 1.0 });
       c.target.bind();
@@ -440,7 +311,7 @@ function whiteDwarf(): Shot<{ half: RenderTarget; cam: Camera; sky: Sprites }> {
 }
 
 export function futureShots(): Shot[] {
-  return [turn(), mars(), drift(), hotEarth(), redGiantSwell(), redGiantEarth(), whiteDwarf(), ...endShots()];
+  return [mars(), basin(true), redGiantSwell(), redGiantEarth(), whiteDwarf(), ...endShots()];
 }
 
 /**

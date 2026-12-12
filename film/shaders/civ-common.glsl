@@ -1,5 +1,5 @@
-// Shared by the civilization tableaux (shaders/civ-<id>.glsl, shots/civilization.ts): twelve
-// thousand years painted as one day, dawn over the first fields to night at the launch pad. Each
+// Shared by the civilization tableaux (shaders/civ-<id>.glsl, shots/civilization.ts): eleven
+// thousand years, dawn over the first fields to night at the launch pad. Each
 // tableau defines `vec3 scene(vec2 p)` for picture coordinates p and draws its layers with
 // parallax: L(p, k) is the position in a layer that moves k times as far as the mid-ground
 // (k = 0 for the sky, 1 for the mid-ground, more for things close to the lens).
@@ -9,6 +9,7 @@
 #include <structures>
 in vec2 vUv; out vec4 fragColor;
 uniform vec2 uRes; uniform float uAspect, uGTime, uT;
+uniform vec3 uFrame;   // centre and magnification
 uniform vec2 uCam;     // the tableau's camera, in mid-ground units
 uniform vec2 uSun;     // the sun's position in the picture
 uniform float uElev;   // and its elevation in degrees
@@ -21,7 +22,8 @@ vec3 scene(vec2 p);
 void main() {
   vec2 p = centered(vUv, uAspect);
   if (p.x < uClip.x || p.x >= uClip.y) discard;
-  PX = 1.0 / uRes.y;
+  PX = 1.0 / (uRes.y * uFrame.z);
+  p = uFrame.xy + p / uFrame.z;
   fragColor = vec4(scene(p), 1.0);
 }
 

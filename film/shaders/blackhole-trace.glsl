@@ -111,8 +111,8 @@ vec4 diskAt(vec3 hp, vec3 tdir, float ly, float grav, float camR, int order) {
   // The plunging gas is on no circular orbit: it only reddens as it falls.
   g = mix(g, min(g, 0.8), smoothstep(3.3, 2.6, rr));
   // Bright filaments are hotter than the gas between them.
-  float T = min(5200.0 * uDiskHeat * pow(max(flux, 1e-4), 0.36) * g * (0.86 + 0.3 * dens), 8400.0);
-  float I = pow(max(flux, 0.0), 0.7) * outer * (0.1 + 2.5 * dens * dens * (0.6 + 0.4 * dens)) * pow(g, 3.4);
+  float T = min(4230.0 * uDiskHeat * pow(max(flux, 1e-4), 0.36) * g * (0.86 + 0.3 * dens), 8400.0);
+  float I = pow(max(flux, 0.0), 0.7) * outer * (0.062 + 2.8 * dens * dens * (0.46 + 0.54 * dens)) * pow(g, 3.4);
   float a = saturate(pow(max(flux, 0.0), 0.25) * outer * (0.5 + 0.7 * dens) * 1.25);
   return vec4(blackbody(T) * I * uDisk, a * saturate(uDisk * 3.0));
 }

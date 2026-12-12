@@ -137,13 +137,13 @@ vec3 scene(vec2 p) {
     float u = clamp(below / len, 0.0, 1.0);
     float width = 0.02 + 0.03 * u;
     float flame = step(0.0, below) * exp(-fq.x * fq.x / (width * width)) * pow(1.0 - u, 1.5) * burn;
-    col += mix(vec3(1.0, 0.95, 0.85), FIRE, smoothstep(0.0, 0.5, u)) * flame * 5.0;
+    col += mix(vec3(1.0, 0.95, 0.85), FIRE, smoothstep(0.0, 0.5, u)) * flame * 5.0 * smoothstep(HY - 0.025, HY + 0.018, q.y);
     // Fire and steam bursting from the pit and rolling out across the steppe to both sides.
     float spread = 0.08 + 0.55 * sqrt(max(ig, 0.0));
     float cx = abs(q.x - rb.x) / spread;
     float cy = (q.y - HY) / (0.03 + 0.08 * sqrt(max(ig, 0.0)));
     float n = fbm(vec2(q.x * 12.0 - sign(q.x - rb.x) * ig * 0.8, q.y * 14.0 - ig * 0.3), 5);
-    float cloud = smoothstep(1.0, 0.4, length(vec2(cx, cy)) - 0.35 * (n - 0.5)) * step(HY - 0.02, q.y);
+    float cloud = smoothstep(1.0, 0.4, length(vec2(cx, cy)) - 1.04 * (n - 0.5)) * smoothstep(HY - 0.068, HY - 0.008, q.y + 0.035*(n-0.5));
     vec3 cc = mix(vec3(1.0, 0.85, 0.6) * 2.5, vec3(0.6, 0.35, 0.2), smoothstep(0.0, 0.8, cx)) * (0.5 + 0.7 * n);
     col = mix(col, cc, cloud * smoothstep(0.0, 0.3, ig) * 0.95);
   }

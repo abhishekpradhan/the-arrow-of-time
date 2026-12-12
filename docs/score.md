@@ -13,7 +13,7 @@ A ticking clock is the heartbeat of the film. The tempo of the clock *is* the pa
 events. It ticks calmly before the Big Bang and falls silent in the blast. It returns as the
 universe organizes, then **accelerates** through human history up to NOW, where it cuts dead
 (it falls silent above the clouds as the rocket leaves the Earth, and comes back from far away as
-the Moon dissolves into night Earth).
+the camera tilts from the lander to Earth).
 It resumes for the future and **slows down** as the stars die, until the last tick at the
 heat death. After a long silence, one final soft tick ends the score; the credits follow in
 silence.
@@ -55,12 +55,14 @@ Mix: long convolution reverb (4–8 s hall/cathedral) on organ/strings/choir/bel
 room on clock and drums. Master bus: gentle glue compression, true-peak limiter, **−14 LUFS
 integrated, −1 dBTP**. 48 kHz stereo.
 
-## Cue sheet (times come from `timeline.json`; the values below are v1.0's)
+## Cue sheet
+
+Times are in seconds from [the timeline](../film/timeline.json).
 
 | Time | Beat | Music |
 |---|---|---|
 | 0–1 | prologue | silence |
-| 1–13 | prologue | tick-tock at 1 Hz. Low organ A drone fades in (2–8 s). High string E6 shimmer from 8 s. Sparse piano: A3 (4 s), E4 (8 s), C4 (11 s). |
+| 1–13 | prologue | tick-tock at 1 Hz. Low organ A drone fades in (2–8 s). High string E6 shimmer from 8 s. The piano strikes A3 (4 s), E4 (8 s) and C4 (11 s). A glass harmonica swells two octaves above each note as its ring of light spreads. |
 | 13–20 | prologue | **riser** (noise sweep + Shepard-tone rise), ticks accelerate 1 → 5 Hz, then a 0.35 s silent gap right before the bang |
 | **20.0** | `bang` | **BIG BANG**: massive sub boom, noise burst, choir and organ tutti on Am (A1 to A4 spread), 10 s decay |
 | 21–29 | bigbang | **main title**: organ and strings Am → F → C → G (2 s per chord) under **theme bars 1–4** in horns and violins |
@@ -75,19 +77,21 @@ integrated, −1 dBTP**. 48 kHz stereo.
 | **102.0** | `theia` | **IMPACT**: boom, sub drop, debris |
 | 102.4–106.9 | moon | the graze and the tidal bridge: low D minor strings; a plucked figure circles the stereo field like debris in orbit |
 | **106.9** | `theiaReturn` | Theia's remnant falls back: a second, smaller hit, timpani and a brass chord on B flat |
-| 107–110.2 | moon | the arm winds into a disk: B flat to C sus, the figure faster and higher, a shimmer |
-| 110.2 | `moonBorn` | years later, the Moon: C add9 with **theme bars 3–4** in the bells; their held D resolves to the E that opens the oceans' theme |
-| 112–120 | oceans | calm; **theme bars 1–2** on a distant piano; rain from `rainStart` |
+| 107–108.6 | moon | A shimmer accompanies the long arm of material streaming from the second impact. |
+| 108.6–110.2 | accretion | A reverse swell begins at the cut to the disk. The harmony moves from B flat to C sus as the circling figure climbs and quickens. |
+| 110.2 | `moonBorn` | The Moon reaches full size. C add9 carries **theme bars 3–4** in the bells. Their held D resolves to the E that opens the oceans' theme. |
+| 112–120 | oceans | **Theme bars 1–2** on a distant piano. The first wave comes up under the rain. Two cracks and a low roll follow the lightning at `thunder` by 290 ms. A low-pass sweep takes us under the water. |
 | 120–134 | life, oxygen | **life motif**: plucked 16th-note arpeggios over C – G/B – Am – F; brighter with the oxygen |
 | 134–138 | snowball | sudden cold: the low-pass closes, glassy high tones |
-| 138–152 | cambrian, land | the arpeggio returns fuller with bells and marimba; a cello line at `land` |
+| 138–152 | cambrian, land | The arpeggio returns with bells and marimba. A low rush follows the predator from right to left. At `land`, the hiss of surf opens above the cello. A second, smaller wave recedes. |
 | 152–160 | dinosaurs | primal **taiko groove** plus low brass |
 | 160.5–162 | `asteroidStreak` | ominous rising whoosh |
 | **162.0** | `asteroidImpact` | **IMPACT**: a breath of silence, then a huge boom; long rumble tail |
 | 166–172 | mammals | soft dawn chord (C add9) with **theme bars 3–4** in the violins |
-| 172–180 | humans | **solo piano: theme bars 1–2**; soft fire crackle from `fire` |
-| 180–186 | caves | breathy pad and soft taps |
-| 186–211.6 | civilization | the clock accelerates from 60 BPM (`accelStart`) to 140 at the launch, with an accent (taiko, boom, stab) on every card: **pastoral** plucked arpeggios and hand drums (farming, cities, writing), **monumental** organ, taiko and choir (pyramids, philosophy, printing), a **mechanical** string ostinato with anvil clangs (industry, flight), brass stabs and a riser (the atom, space). Each age is wiped in by something passing the lens, with a whoosh from right to left into its accent, and each scene's own sounds land on its picture (they follow the shaders' animation formulas): the reed tapping the clay as the scribe presses each wedge, the press's platen coming down, a steam whistle and chuffing with the train, a deep thud on the Trinity flash |
+| 172–180 | humans | The piano plays **theme bars 1–2** over the crackle of the campfire. |
+| **176** | `lookUp` | The fire recedes. A breath peaks at the cut to the eye. Glass harmonica doubles the piano an octave higher on C and A. |
+| 180–186 | caves | The fire comes forward again under soft taps and a breathy pad. |
+| 186–211.6 | civilization | The clock accelerates from 60 BPM at `accelStart` to 140 at launch. Each of the ten dates appears on the same cue as its chord. One right-to-left sweep follows the palm into Uruk. Plucked notes replace the full ensemble accents on the clay tablet and printed page, leaving room for the reed taps and the platen. Organ and choir open out over Giza, strings and steam take over at the viaduct, then brass and a riser lead to ignition. |
 | **211.6** | `launch` | no cut: a reverse swell and a timpani roll lead straight into **ignition**: sub boom, timpani and the engines' roar; **theme bars 1–2** (horns, violins, the organ in full) with the quarter at half the clock's 140 BPM, so that bar 3 lands on the staging |
 | **214.3** | `clouds` | the clock falls silent above the clouds (until night Earth). The roar is close over the cloud deck, drops to a distant rumble under the long lens as bells glint on the rocket crossing the Moon, and comes back close in the chase |
 | **218.4** | `staging` | bar 3 lands on the Korolev cross: timpani, a brass stab and a boom; in slow motion the roar falls away and high violins play the bar over a hushed choir; a whoosh as the core stage flies past the camera |
@@ -97,20 +101,21 @@ integrated, −1 dBTP**. 48 kHz stereo.
 | **234.2** | `eagleLands` | the engine stops and the tension opens (no cut) into **F major 7**: strings, a breath of choir, low horns and a soft swell, sinking to a hush; a soft, low thud as the lander drops onto its pads |
 | 234.7 | `tranquilityBase` | **Armstrong's own voice** (NASA's recording of the air-to-ground loop): the Quindar tone that closed Houston's "We copy you down, Eagle", then "Houston, Tranquility Base here. The Eagle has landed."; the loop's squelch closes after it |
 | **239.75** | `reflection` | a moment of reflection as the camera looks up from the lander to the Earth: **theme bars 1–2** on a far piano, slowed to fill the time to night Earth, over the Fmaj7 held since touchdown and then G6; a choir and a glass harmonica's high E enter with bar 2 as the Earth appears; its last note, A, becomes night Earth's A minor |
-| 244.8–252 | nightearth | the clock comes back from far away through the dissolve from the Moon, its drums from the A minor on; the orchestra builds out of the reflection to peak intensity: brass on every chord change after the first, louder each time, riser into the cut |
+| 244.8–252 | nightearth | A distant clock begins while Earth still hangs above the Moon. At the cut to low orbit the drums enter in A minor. Brass rises over the city lights on the following three chord changes. |
 | **252.0** | `now` | **HARD CUT TO SILENCE** |
 | 253–260 | now | single soft piano notes with long reverb: A4 at `blueDot` (253), E5 at 256 |
-| 260.5 | `resumeTick` | one tick; tick-tock resumes slowly |
+| 260.5 | `resumeTick` | The clock resumes under a thin wind. Glass harmonica picks up the A4 and E5 from the last two piano notes. Seven quiet footfalls follow the nearer traveller’s gait. |
 | 264–278 | mars, drift | hopeful A major with a Lydian D sharp, slow arpeggios, and the **theme turned major** |
-| 278–284 | hotearth | tension: warm low drone, creeping dissonance (added b6) |
+| 278–284 | hotearth | A drone and a creeping flat sixth. The wave from the first ocean returns, losing its low end until only the hiss of the receding water remains. |
 | 284–292 | redgiant | **huge, heavy, dark**: low brass and organ pedal, swell from `redGiantSwell` |
 | 292–298 | whitedwarf | delicate crystalline bells and a soft pad |
 | 298–306 | merger | the last grand swell: strings and choir, **theme bars 5–6** in the violins |
 | 306–314 | laststars | thinning; **one fading, descending bell per `starDeaths` time**; ticks slowing (60 → 30 BPM) |
-| 314–322 | blackholes | deep sub drone, eerie low detuned choir |
+| 314–322 | blackholes | A detuned low choir over a centred A0 and A1 drone. The upper notes A2 and E3 beat at different rates on opposite sides of the stereo field. |
 | 322–330 | evaporation | faint rising shimmer; **bright bell and choir flash plus soft boom at `lastFlash`** |
 | 330–340 | heatdeath | near silence; ticks at ever-longer intervals; **last tick at `lastTick`** |
-| 340–353 | epilogue | soft organ Am returns, strings enter; **theme bars 1–3** on piano |
+| 340–353 | epilogue | Soft organ Am returns and strings enter under **theme bars 1–3** on piano. |
+| **345.4** | `lookBack` | The same glass harmonica phrase returns as the eye emerges from the dark. |
 | **353.4** | `picardy` | **A major** blooms (strings, organ, choir): "That moment is now." |
 | 357.4–361 | `finalTitle` | the final chord sustains and fades |
 | 361.2 | `finalTick` | one final, soft tick |

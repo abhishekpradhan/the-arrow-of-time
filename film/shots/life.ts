@@ -1,19 +1,15 @@
-// Act IV: the first life, oxygen, snowball Earth, the Cambrian seas, onto land, dinosaurs, the asteroid.
+// Act IV: early life, oxygen, Snowball Earth, the Cambrian seas, the shallows, dinosaurs, the asteroid.
 import {
   Camera,
   Planet,
   Sprites,
   allocSprites,
-  blackbody,
-  ease,
   keys,
-  loadEarth,
   prog,
   rng,
   smoothstep,
   starSphere,
   v3,
-  type EarthMaps,
   type RenderTarget,
   type Shot,
   type Vec3,
@@ -39,8 +35,8 @@ function vent(): Shot {
 }
 
 // ------------------------------------------------------------------ cells
-// Binary fission of a rod-shaped microbe. Life 3.8 billion years ago was bacteria- and
-// archaea-like: no nucleus, just a tangle of DNA (the nucleoid), ribosomes, storage granules and a
+// Binary fission of a rod-shaped microbe. The form is illustrative, based on modern
+// prokaryotes: no nucleus, just a tangle of DNA (the nucleoid), ribosomes, storage granules and a
 // flagellum. The cell grows, copies its DNA and pulls the copies apart, a protein ring (FtsZ)
 // constricts the middle, and the daughters snap apart. Interior textures are looked up in material
 // coordinates that each daughter carries away, so the two halves are never copies of each other.
@@ -119,16 +115,20 @@ void main() {
   n = rot2(ang) * normalize(n + 1e-7);
   vec2 m = (da < db ? qa : qb) * vec2(sx, 1.0);
 
-  float inside = smoothstep(0.0025, -0.0025, d);
+  // The membrane rides a fine ripple. The two sides transmit different
+  // amounts of light, like a specimen illuminated obliquely.
+  float skin = gfbm(vec3(m * 104.0, uGTime * 0.27), 3);
+  d += 0.0037 * skin;
+  float inside = 1.0 - smoothstep(-0.0025, 0.0025, d);
   // Depth for shading: the parent rod's until the neck forms (the blended field is shallow there).
   float s = clamp(-(th > 0.0 ? d : mix(sdRod(l, h, R), d, con)) / R, 0.0, 1.0);
   float thick = sqrt(max(2.0 * s - s * s, 0.0));          // optical depth through a round rod
   col *= 1.0 - 0.35 * inside;
 
   // Cytoplasm, ribosomes.
-  float cyto = 0.7 + 0.6 * fbm(vec3(m * 25.0, uGTime * 0.1), 3);
+  float cyto = 0.16 + 1.57 * fbm(vec3(m * 25.0, uGTime * 0.1), 3);
   float ribo = smoothstep(0.25, 0.75, gnoise(vec3(m * 170.0, uGTime * 0.25)));
-  col += (vec3(0.03, 0.13, 0.15) * cyto + vec3(0.25, 0.55, 0.55) * ribo * 0.12) * thick * inside;
+  col += (vec3(0.03, 0.13, 0.15) * cyto + vec3(0.25, 0.55, 0.55) * ribo * 0.38) * thick * inside;
 
   // Nucleoid: two copies of a fibrous DNA tangle, overlapping at first, pulled to the daughters.
   float rx = mix(0.085, 0.07, seg), ry = 0.04;
@@ -136,7 +136,7 @@ void main() {
   float ga = exp(-2.2 * (na.x * na.x / (rx * rx) + na.y * na.y / (ry * ry)));
   float gb = exp(-2.2 * (nb.x * nb.x / (rx * rx) + nb.y * nb.y / (ry * ry)));
   float dna = 1.0 - (1.0 - ga * ridged(vec3(na * 60.0, uGTime * 0.12), 3)) * (1.0 - gb * ridged(vec3(nb * 60.0 + 17.3, uGTime * 0.12 + 5.0), 3));
-  col += vec3(0.5, 0.42, 1.0) * dna * inside * 0.5;
+  col += vec3(0.95, 0.54, 0.24) * dna * inside * 0.74;
 
   // Storage granules, away from the division plane.
   for (int i = 0; i < 6; i++) {
@@ -156,7 +156,9 @@ void main() {
   // Envelope: inner membrane and the wall just outside it, lit cool from above and warm by the vent.
   vec3 rim = vec3(0.35, 0.9, 0.95) * (0.35 + 0.65 * max(dot(n, vec2(-0.45, 0.89)), 0.0))
            + vec3(1.0, 0.55, 0.25) * 0.6 * max(dot(n, vec2(-0.8, -0.6)), 0.0);
-  col += rim * (exp(-abs(d) / 0.0032) * 1.1 + exp(-abs(d - 0.0055) / 0.0022) * 0.4 + exp(-max(d, 0.0) / 0.02) * (1.0 - inside) * 0.06);
+  float contour = max(0.0,dot(n,normalize(vec2(-0.56,0.77))));
+  col += vec3(0.19,0.5,0.45) * inside * exp(-abs(d+0.014)*88.0) * (0.49+0.68*skin);
+  col += rim * (0.36 + 0.62 * contour + 0.47 * skin) * (exp(-abs(d) / 0.0021) * 1.1 + exp(-abs(d - 0.0055) / 0.0022) * 0.4 + exp(-max(d, 0.0) / 0.02) * (1.0 - inside) * 0.06);
 
   // Flagellum on the right-hand pole: a waving filament that leaves with that daughter.
   float fs = qb.x - (h + R - 0.003);
@@ -182,336 +184,84 @@ function cells(): Shot {
         uCycle: prog(c.time, b.start + 3.3, pinch, 'inOutSine'),
         uSnap: prog(c.time, pinch, pinch + 0.9, 'outCubic'),
         uDrift: Math.max(0, c.time - pinch),
-        uZoom: 1 + 0.08 * prog(c.time, b.start + 3.2, b.end + 0.5, 'inOutSine'),
+        uZoom: 1.23 + 0.33 * prog(c.time, b.start + 3.2, b.end + 0.5, 'inOutSine'),
       });
     },
   };
 }
 
-// ------------------------------------------------------------------ Earth from orbit (oxygen, snowball)
+// ------------------------------------------------------------------ microbial mats and Snowball Earth
 interface EarthShot {
   planet: Planet;
   cam: Camera;
   sky: Sprites;
 }
 
-function oxygen(): Shot<EarthShot> {
+// Let the air change at the scale where it happened, then cut across
+// 1.7 billion years to an entirely separate episode of glaciation.
+function oxygen(): Shot {
   return {
-    ...span('oxygen', { dIn: 1.0, dOut: 0.8 }),
-    setup: (e) => ({ planet: new Planet(e), cam: new Camera({ fov: 32 }), sky: new Sprites(e, starSphere(rng(124), { count: 8000, brightness: 0.35 })) }),
-    render(c, s) {
-      const t = c.time - beat('oxygen').start;
-      const k = prog(t, 0.8, 5.2, 'inOutSine');
-      s.cam.set({ pos: [0.2, 0.3, keys(t, [[-1, 3.7], [7, 3.3]])], target: [0.25, 0, 0] });
-      s.sky.draw(s.cam, c.time, {}, { sky: true });
-      s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, spin: c.time * 0.05, tilt: 0.3, sunDir: [-0.85, 0.35, 0.4], seed: 7,
-        ocean: 1, seaLevel: 0.12, glint: 0.4,
-        oceanColor: [0.03 + 0.0 * k, 0.12 - 0.02 * k, 0.1 + 0.12 * k],
-        bloom: 0.6 + 0.4 * k,
-        clouds: 0.45, cloudT: 1.7 + c.time * 0.02,
-        // The orange methane smog thins and clears before the oxygen-blue sky builds: halfway,
-        // the air is at its thinnest (mixing the two colours instead gives a grey veil).
-        atmo: 0.8 * (1 - 0.6 * Math.pow(1 - Math.abs(2 * k - 1), 0.7)),
-        atmoColor: v3.lerp([0.95, 0.55, 0.25], [0.25, 0.5, 1.0], smoothstep(0.35, 0.65, k)),
-        haze: 0.3 * Math.pow(1 - k, 1.5), hazeColor: [0.85, 0.55, 0.28],
-      });
+    ...span('oxygen', { dOut: 0 }),
+    render(c) {
+      c.fullscreen(c.e.program('#include <arrow-of-time/mats>', 'oxygen'), {});
     },
   };
 }
 
 function snowball(): Shot<EarthShot> {
   return {
-    ...span('snowball', { dIn: 0.8, dOut: 1.0 }),
-    setup: (e) => ({ planet: new Planet(e), cam: new Camera({ fov: 32 }), sky: new Sprites(e, starSphere(rng(130), { count: 8000, brightness: 0.35 })) }),
+    ...span('snowball', { dIn: 0 }),
+    setup: (e) => ({ planet: new Planet(e), cam: new Camera({ fov: 32 }), sky: new Sprites(e, starSphere(rng(124), { count: 8000, brightness: 0.35 })) }),
     render(c, s) {
-      const t = c.time - beat('snowball').start;
-      s.cam.set({ pos: [-0.3, 0.2, keys(t, [[-1, 3.9], [5, 3.6]])], target: [-0.85, 0.05, 0] });
+      const u = c.p;
+      const dist = 1.82 - 0.29 * u;
+      const tilt = -0.15 + 0.16 * u;
+      s.cam.set({ pos: [0.0, dist * Math.sin(tilt), dist * Math.cos(tilt)], target: [0, 0, 0], roll: 0.18 - 0.15 * u });
+      s.cam.pan(0, 0.94 - 0.064 * u);
       s.sky.draw(s.cam, c.time, {}, { sky: true });
       s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, spin: c.time * 0.05, tilt: 0.3, sunDir: [-0.75, 0.3, 0.55], seed: 9,
-        ocean: 1, seaLevel: 0.1, oceanColor: [0.02, 0.07, 0.16], glint: 0.4, sunColor: [1.25, 1.22, 1.2],
-        ice: keys(c.time, [[cues.snowballFreeze - 0.8, 0.2], [cues.snowballFreeze + 2.6, 1.0, 'inOutCubic']]),
-        clouds: 0.25, cloudT: c.time * 0.02,
-        atmo: 0.7, atmoColor: [0.4, 0.6, 1.0],
+        center: [0, 0, 0], radius: 1, spin: c.time * 0.05, tilt: 0.3, sunDir: [0.82, 0.42, -0.07], seed: 7,
+        ocean: 1, seaLevel: 0.12, glint: 0.4,
+        oceanColor: [0.021, 0.11, 0.24],
+        clouds: 0.55 - 0.31 * u * u, storm: 0.85, cloudT: 1.7 + c.time * 0.012,
+        ice: 0.52 + 0.48 * prog(c.time, cues.snowballFreeze - 0.5, beat('snowball').end - 0.5, 'inOutSine'),
+        relief: 0.87,
+        atmo: 0.83, atmoColor: [0.25, 0.5, 1.0],
       });
     },
   };
 }
 
 // ------------------------------------------------------------------ the Cambrian sea
-const CAMBRIAN = `
-#include <noise>
-#include <color>
-#include <creatures>
-in vec2 vUv; out vec4 fragColor;
-uniform vec2 uRes; uniform float uAspect, uGTime, uT;
-vec3 water(float y) {
-  vec3 top = vec3(0.18, 0.5, 0.55), mid = vec3(0.025, 0.16, 0.22), deep = vec3(0.005, 0.04, 0.07);
-  return y > 0.0 ? mix(mid, top, smoothstep(0.0, 0.55, y)) : mix(deep, mid, smoothstep(-0.5, 0.0, y));
-}
-// Silhouette over the background, faded into the water by distance (fog).
-void layer(inout vec3 col, float d, float px, float fog, float y) {
-  float a = 1.0 - smoothstep(-px, px, d);
-  vec3 sil = mix(vec3(0.004, 0.02, 0.03), water(y) * 0.9, fog);
-  col = mix(col, sil, a);
-}
-void main() {
-  vec2 p = centered(vUv, uAspect);
-  float px = 1.5 / uRes.y;
-  float t = uGTime;
-  vec3 col = water(p.y);
-  // Light shafts from the surface.
-  float ray = pow(vnoise(vec2((p.x + p.y * 0.4) * 9.0, t * 0.15)), 3.0) + 0.6 * pow(vnoise(vec2((p.x + p.y * 0.4) * 23.0 + 4.0, t * 0.2)), 4.0);
-  col += vec3(0.35, 0.7, 0.65) * ray * smoothstep(-0.45, 0.5, p.y) * 0.35;
-  // Rippling surface glow at the very top.
-  vec2 w = worley(vec2(p.x * 9.0, t * 0.5) + vec2(0.0, p.y * 3.0));
-  col += vec3(0.6, 0.9, 0.85) * pow(max(1.0 - (w.y - w.x), 0.0), 10.0) * smoothstep(0.3, 0.5, p.y) * 0.8;
-  // Seafloor with caustics.
-  float fy = -0.33 + 0.025 * sin(p.x * 2.7 + 1.0) + 0.012 * gnoise(vec2(p.x * 9.0, 0.0));
-  if (p.y < fy) {
-    vec2 cw = worley(vec2(p.x * 14.0, (p.y - fy) * 40.0) + vec2(t * 0.3, t * 0.2));
-    vec2 cw2 = worley(vec2(p.x * 9.0 + 3.0, (p.y - fy) * 25.0) - vec2(t * 0.2, t * 0.25));
-    float caus = pow(max(1.0 - (cw.y - cw.x), 0.0), 6.0) * 0.6 + pow(max(1.0 - (cw2.y - cw2.x), 0.0), 8.0) * 0.5;
-    vec3 sand = mix(vec3(0.09, 0.14, 0.12), vec3(0.2, 0.28, 0.22), smoothstep(fy - 0.2, fy, p.y));
-    col = sand * (0.6 + 0.9 * caus);
-    col = mix(col, water(fy), 0.35);
-  }
-  // Far layer: sponges and crinoids in the haze.
-  for (int i = 0; i < 6; i++) {
-    float fi = float(i);
-    float x = -0.95 + fi * 0.38 + 0.07 * sin(fi * 5.3);
-    float s = 0.07 + 0.03 * fract(fi * 0.71);
-    vec2 q = (p - vec2(x, fy + 0.01)) / s;
-    float d = mod(fi, 2.0) < 1.0 ? sdCrinoid(q, t, fi) : sdSponge(q);
-    layer(col, d * s, px, 0.6, p.y);
-  }
-  // Trilobites crawling along the bottom.
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    float s = 0.07 + 0.02 * fract(fi * 0.37);
-    float dir = mod(fi, 2.0) < 1.0 ? 1.0 : -1.0;
-    float x = -0.6 + fi * 0.45 + dir * uT * 0.015;
-    vec2 q = (p - vec2(x, fy - 0.004)) / s;
-    q.x *= dir;
-    layer(col, sdTrilobite(q, t + fi) * s, px, 0.25, p.y);
-  }
-  // Glowing jellyfish drifting up.
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    vec2 c = vec2(-0.55 + fi * 0.62, 0.05 + 0.08 * fi + uT * 0.01 * (1.0 + fi));
-    float s = 0.1 - 0.02 * fi;
-    vec2 q = (p - c) / s;
-    float d = sdJelly(q, t, fi * 2.0) * s;
-    float glow = exp(-max(d, 0.0) / 0.006) * 0.35 + (1.0 - smoothstep(-px, px, d)) * 0.25;
-    col += vec3(0.35, 0.8, 1.0) * glow * (0.5 + 0.5 * sin(t * 2.2 + fi * 2.0 + 1.0)) * 0.8;
-  }
-  // Anomalocaris sweeping through the foreground, right to left.
-  {
-    float s = 0.21;
-    vec2 c = vec2(1.25 - uT * 0.3, 0.02 + 0.03 * sin(uT * 0.9));
-    vec2 q = (p - c) / s;
-    q.x = -q.x;
-    q = rot2(0.05 * sin(uT * 0.9)) * q;
-    layer(col, sdAnomalocaris(q, t) * s, px, 0.05, p.y);
-  }
-  // Big crinoid in the near foreground.
-  {
-    float s = 0.25;
-    vec2 q = (p - vec2(0.72, -0.5)) / s;
-    layer(col, sdCrinoid(q, t, 3.0) * s, px, 0.0, p.y);
-  }
-  // Marine snow.
-  vec2 g = p * 70.0 + vec2(t * 0.3, t * 1.2);
-  vec3 hh = hash32(floor(g));
-  col += vec3(0.6, 0.85, 0.8) * step(0.94, hh.z) * exp(-dot(fract(g) - hh.xy, fract(g) - hh.xy) / 0.008) * 0.12;
-  fragColor = vec4(col, 1.0);
-}`;
-
 function cambrian(): Shot {
   return {
     ...span('cambrian', { dIn: 1.0, dOut: 1.0 }),
     render(c) {
-      c.fullscreen(c.e.program(CAMBRIAN, 'cambrian'), { uT: c.time - beat('cambrian').start });
+      c.fullscreen(c.e.program('#include <arrow-of-time/cambrian>', 'cambrian'), { uT: c.time - beat('cambrian').start });
     },
   };
 }
 
 // ------------------------------------------------------------------ onto land
-const LAND = `
-#include <noise>
-#include <color>
-#include <creatures>
-in vec2 vUv; out vec4 fragColor;
-uniform vec2 uRes; uniform float uAspect, uGTime, uT;
-vec3 sky(vec2 p, vec2 sun) {
-  float h = p.y + 0.1;
-  vec3 c = mix(vec3(1.0, 0.55, 0.28), vec3(0.55, 0.3, 0.45), smoothstep(0.0, 0.25, h));
-  c = mix(c, vec3(0.08, 0.08, 0.2), smoothstep(0.2, 0.6, h));
-  float sd = length(p - sun);
-  c += vec3(1.0, 0.7, 0.4) * exp(-sd * 9.0) * 1.2 + vec3(1.0, 0.85, 0.6) * exp(-sd * 40.0) * 2.5;
-  c += vec3(1.0, 0.95, 0.85) * smoothstep(0.034, 0.03, sd) * 2.5;
-  // Streaky clouds lit from below.
-  float cl = fbm(vec2(p.x * 2.0 + uGTime * 0.01, p.y * 12.0), 5);
-  c = mix(c, vec3(1.0, 0.6, 0.4) * 0.8 * (0.5 + h * 2.0), smoothstep(0.55, 0.75, cl) * smoothstep(0.02, 0.15, h) * 0.6);
-  return c;
-}
-void main() {
-  vec2 p = centered(vUv, uAspect);
-  float px = 1.5 / uRes.y;
-  vec2 sun = vec2(-0.35, -0.045);
-  float horizon = -0.1;
-  vec3 col = sky(p, sun);
-  // The sea, reflecting the sky with a glittering path under the sun.
-  if (p.y < horizon) {
-    float dy = horizon - p.y;
-    float wave = gnoise(vec2(p.x * 30.0 / (dy + 0.05), dy * 90.0 - uGTime * 1.5)) * 0.5;
-    vec2 rp = vec2(p.x + wave * dy * 0.4, horizon + dy * 0.7);
-    col = sky(rp, sun) * 0.55;
-    float glit = pow(saturate(gnoise(vec2(p.x * 120.0, dy * 400.0 - uGTime * 3.0))), 5.0) * exp(-abs(p.x - sun.x) / (0.02 + dy * 0.4));
-    col += vec3(1.0, 0.8, 0.5) * glit * 1.2;
-  }
-  // Land rising on the right, with a foamy shoreline.
-  float land = -0.5 + 0.55 * smoothstep(-0.25, 0.9, p.x) + 0.03 * gnoise(vec2(p.x * 6.0, 1.0)) + 0.01 * gnoise(vec2(p.x * 30.0, 2.0));
-  float shore = land + 0.004 * sin(p.x * 50.0 + uGTime * 2.0);
-  float foam = exp(-abs(p.y - shore) / 0.004) * step(horizon, 0.0) * smoothstep(0.9, -0.2, p.x);
-  col += vec3(1.0, 0.85, 0.7) * foam * 0.5 * (0.6 + 0.4 * sin(uGTime * 1.3 + p.x * 20.0));
-  vec3 silhouette = vec3(0.012, 0.01, 0.014);
-  col = mix(col, silhouette, 1.0 - smoothstep(-px, px, p.y - land));
-  // Early plants on the shore.
-  for (int i = 0; i < 7; i++) {
-    float fi = float(i);
-    float x = 0.25 + fi * 0.11 + 0.03 * sin(fi * 3.1);
-    float base = -0.5 + 0.55 * smoothstep(-0.25, 0.9, x) - 0.005;
-    float s = 0.08 + 0.05 * fract(fi * 0.53);
-    vec2 q = (p - vec2(x, base)) / s;
-    float d = sdFern(q, uGTime, fi, 1.0) * s;
-    col = mix(col, silhouette, 1.0 - smoothstep(-px, px, d));
-  }
-  // Tiktaalik hauling itself onto the shore.
-  {
-    float s = 0.13;
-    float x = 0.3 + uT * 0.01;
-    float base = -0.5 + 0.55 * smoothstep(-0.25, 0.9, x) - 0.012;
-    vec2 q = rot2(-0.22) * ((p - vec2(x, base)) / s);
-    float d = sdTiktaalik(q, uT) * s;
-    col = mix(col, silhouette, 1.0 - smoothstep(-px, px, d));
-  }
-  // Low mist.
-  float mist = fbm(vec2(p.x * 3.0 - uGTime * 0.02, p.y * 8.0), 4);
-  col += vec3(1.0, 0.65, 0.45) * smoothstep(0.1, -0.2, p.y - land) * mist * 0.08 * smoothstep(-0.5, -0.1, p.y);
-  fragColor = vec4(col, 1.0);
-}`;
-
 function land(): Shot {
   return {
     ...span('land', { dIn: 1.0, dOut: 1.0 }),
     render(c) {
-      c.fullscreen(c.e.program(LAND, 'land'), { uT: c.time - beat('land').start });
+      c.fullscreen(c.e.program('#include <arrow-of-time/shore>', 'land'), { uT: c.time - beat('land').start });
     },
   };
 }
 
 // ------------------------------------------------------------------ dinosaurs
-const DINOS = `
-#include <noise>
-#include <color>
-#include <creatures>
-in vec2 vUv; out vec4 fragColor;
-uniform vec2 uRes; uniform float uAspect, uGTime, uT, uStreak, uPan;
-vec3 skyCol(vec2 p, vec2 sun, float disk) {
-  float h = p.y + 0.08;
-  vec3 c = mix(vec3(1.0, 0.42, 0.12), vec3(0.62, 0.2, 0.18), smoothstep(0.0, 0.2, h));
-  c = mix(c, vec3(0.16, 0.07, 0.16), smoothstep(0.15, 0.55, h));
-  float sd = length(p - sun);
-  c += vec3(1.0, 0.55, 0.2) * exp(-sd * 5.0) * 0.9 + vec3(1.0, 0.8, 0.5) * exp(-sd * 25.0) * 1.5;
-  c += vec3(1.0, 0.92, 0.75) * smoothstep(0.075, 0.07, sd) * 3.0 * disk;
-  float cl = fbm(vec2(p.x * 1.5 + uGTime * 0.006, p.y * 7.0), 5);
-  float band = smoothstep(0.52, 0.72, cl) * smoothstep(0.03, 0.2, h);
-  c = mix(c, mix(vec3(0.95, 0.45, 0.25), vec3(0.3, 0.1, 0.15), smoothstep(0.1, 0.4, h)), band * 0.75);
-  return c;
-}
-void sil(inout vec3 col, float d, float px, vec3 haze, float fog) {
-  col = mix(col, mix(vec3(0.015, 0.008, 0.01), haze, fog), 1.0 - smoothstep(-px, px, d));
-}
-void main() {
-  vec2 p = centered(vUv, uAspect);
-  p.x += uPan;
-  float px = 1.5 / uRes.y;
-  vec2 sun = vec2(-0.2, -0.02);
-  vec3 col = skyCol(p, sun, 1.0);
-  vec3 haze = skyCol(vec2(p.x, -0.1), sun, 0.0) * 0.7;
-  // Asteroid streak across the upper sky.
-  if (uStreak > 0.0) {
-    vec2 a = vec2(1.1 - uStreak * 1.2, 0.42 - uStreak * 0.25);
-    vec2 dir = normalize(vec2(-1.2, -0.25));
-    vec2 rel = p - a;
-    float along = dot(rel, -dir);
-    float perp = abs(dot(rel, vec2(-dir.y, dir.x)));
-    float tail = exp(-perp / (0.002 + max(along, 0.0) * 0.01)) * exp(-max(along, 0.0) * 3.0) * step(0.0, along);
-    col += vec3(1.0, 0.85, 0.6) * (tail * 3.0 + exp(-length(rel) / 0.006) * 8.0);
-  }
-  // Distant volcano and ridge.
-  float ridge = -0.06 + 0.035 * fbm(vec2(p.x * 3.0, 1.0), 4);
-  float vx = abs(p.x - 0.62);
-  float vol = -0.08 + 0.21 * pow(max(0.0, 1.0 - vx / 0.34), 1.8) + 0.012 * gnoise(vec2(p.x * 25.0, 7.0));
-  vol = min(vol, 0.13 - 0.02 * smoothstep(0.03, 0.0, vx));
-  float mt = max(ridge, vol);
-  sil(col, p.y - mt, px, haze, 0.55);
-  // Smoke plume and crater glow.
-  vec2 sp = p - vec2(0.62, 0.13);
-  float plume = fbm(vec3(sp * 6.0 - vec2(0.0, uGTime * 0.08), uGTime * 0.05), 5);
-  float pm = smoothstep(0.06 + sp.y * 0.6, 0.0, abs(sp.x - sp.y * 0.35)) * step(0.0, sp.y);
-  col = mix(col, vec3(0.12, 0.06, 0.06), saturate(pm * plume * 1.4) * 0.85);
-  col += fireRamp(0.6) * exp(-length(sp - vec2(0.0, -0.005)) / 0.012) * 1.5;
-  // Plain.
-  float ground = -0.2 + 0.02 * gnoise(vec2(p.x * 3.0, 3.0));
-  sil(col, p.y - ground, px, haze, 0.3);
-  // Sauropod herd on the plain.
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    float s = 0.13 - fi * 0.02;
-    vec2 base = vec2(-0.75 + fi * 0.3 + uT * 0.012, -0.12 - fi * 0.01);
-    vec2 q = (p - base) / s;
-    sil(col, sdSauropod(q, uGTime * 0.6, fi * 1.7) * s, px, haze, 0.28 + fi * 0.05);
-  }
-  // Pterosaurs.
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    vec2 c = vec2(-1.1 + uT * (0.1 + fi * 0.02) + fi * 0.35, 0.3 + 0.08 * fi + 0.02 * sin(uT * 0.7 + fi));
-    float s = 0.05 - fi * 0.008;
-    vec2 q = (p - c) / s;
-    sil(col, sdPtero(q, uGTime, fi * 2.0) * s, px, haze, 0.15);
-  }
-  // Foreground: T. rex striding right, with ferns and cycads.
-  float fg = -0.42 + 0.02 * gnoise(vec2(p.x * 4.0, 5.0));
-  sil(col, p.y - fg, px, haze, 0.0);
-  {
-    float s = 0.34;
-    vec2 base = vec2(-0.55 + uT * 0.045, fg - 0.01);
-    vec2 q = (p - base) / s;
-    sil(col, sdTrex(q, uGTime, 0.0) * s, px, haze, 0.0);
-  }
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    float x = fi < 2.0 ? -1.05 + fi * 0.2 : 0.75 + (fi - 2.0) * 0.25;
-    float s = 0.22 + 0.08 * fract(fi * 0.61);
-    vec2 q = (p - vec2(x, fg - 0.01)) / s;
-    float d = mod(fi, 2.0) < 1.0 ? sdCycad(q, uGTime, fi, 1.0) : sdFern(q, uGTime, fi, 1.0);
-    sil(col, d * s, px, haze, 0.0);
-  }
-  fragColor = vec4(col, 1.0);
-}`;
-
 function dinosaurs(): Shot {
   return {
     ...span('dinosaurs', { dIn: 1.0, dOut: 0, post: cues.asteroidStreak + 0.7 - beat('dinosaurs').end }),
     render(c) {
       const t = c.time - beat('dinosaurs').start;
-      c.fullscreen(c.e.program(DINOS, 'dinos'), {
+      c.fullscreen(c.e.program('#include <arrow-of-time/dinosaurs>', 'dinos'), {
         uT: t,
         uStreak: prog(c.time, cues.asteroidStreak - 0.4, cues.asteroidStreak + 0.7, 'linear'),
-        uPan: keys(t, [[-1, -0.04], [9.5, 0.06, 'inOutSine']]),
+        uPan: keys(t, [[-1, -0.15], [9.5, 0.15, 'inOutSine']]),
       });
     },
   };
@@ -534,8 +284,9 @@ const EAST: Vec3 = [1, 0, 0];
 const NORTH: Vec3 = [0, Math.cos(SITE_LAT), -Math.sin(SITE_LAT)];
 /** Where the asteroid comes from: northeast, 58 degrees above the horizon. */
 const INCOMING = v3.norm(v3.add(v3.scale(v3.norm(v3.add(EAST, NORTH)), Math.cos(1.01)), v3.scale(SITE, Math.sin(1.01))));
-const AST_SPEED = 1.15; // Earth radii per second (film time)
-const asteroidAt = (age: number): Vec3 => v3.add(v3.scale(SITE, 1.004), v3.scale(INCOMING, -age * AST_SPEED));
+// Ease into slow motion for the atmospheric passage. Distances use Earth radii.
+const altitude = (age: number) => -age * (0.052 + 0.76 * age * age);
+const asteroidAt = (age: number): Vec3 => v3.add(SITE, v3.scale(INCOMING, altitude(age)));
 
 const TRAIL = `
 #include <common>
@@ -555,7 +306,11 @@ void main() {
   float sheath = exp(-length(p - uHead) / 0.006);
   float halo = exp(-length(p - uHead) / 0.03) * 0.25;
   vec3 col = fireRamp(0.45 + 0.5 * (1.0 - h)) * trail * 2.0 + vec3(1.0, 0.95, 0.85) * sheath * 3.0 + vec3(1.0, 0.6, 0.3) * halo;
-  fragColor = vec4(col * uHeat, 1.0);
+  // The distant body catches sunlight on the hemisphere facing the Sun.
+  vec2 q = (p - uHead) / 0.00165;
+  float crescent = smoothstep(0.28, -0.45, q.x + 0.3 * q.y);
+  vec3 rock = vec3(0.62, 0.54, 0.43) * crescent * (1.0 - smoothstep(0.65, 1.24, length(q)));
+  fragColor = vec4(rock + col * uHeat, 1.0);
 }`;
 
 /**
@@ -600,13 +355,15 @@ void main() {
     float hh = dot(d, uSite) / uR;
     if (hh < -0.05) continue;
     float l = length(d - uSite * dot(d, uSite)) / uR;
-    float n = fbm(d / uR * 2.3 + vec3(0.0, -uAge * 0.9, uAge * 0.2), 4);
+    vec3 w = d/uR*3.45 - uSite*uAge*0.69;
+    float n = fbm(w + 0.48*gnoise(w*1.1), 5);
+    float billow = gfbm(w*2.0 + n*1.4, 3);
     float cap = length(vec2(l / spread, (hh - hc) * spread / 0.72));
     float stem = hh < hc ? l / (0.3 + 0.35 * hh) : 9.0;
-    float shape = min(cap, stem) + 0.55 * (n - 0.5);
-    float dens = smoothstep(1.0, 0.5, shape) * smoothstep(-0.05, 0.1, hh) * thin;
+    float shape = min(cap, stem) + 0.95 * (n - 0.5) + 0.47*billow;
+    float dens = smoothstep(1.0, 0.66, shape) * smoothstep(-0.05, 0.1, hh) * thin;
     if (dens < 0.002) continue;
-    float heat = cool * (0.72 + 0.28 * saturate(1.0 - shape)) * (0.6 + 0.4 * n);
+    float heat = cool * (0.48 + 0.68 * saturate(1.0 - shape)) * clamp(1.31 - 0.78*n + billow*0.73,0.12,1.18);
     vec3 em = blackbody(1300.0 + 5400.0 * heat) * heat * heat * 11.0;
     float lit = 0.3 + 0.7 * max(dot(normalize(x), uSunDir), 0.0);
     vec3 soot = vec3(0.075, 0.07, 0.065) * lit * (1.0 - cool) * (1.0 - cool);
@@ -638,7 +395,8 @@ vec3 animate(vec3 p, vec4 x, inout vec3 col, inout float size) {
   if (length(pos) < 1.0) { size = 0.0; return pos; }
   float heat = exp(-t * 1.6);
   col = mix(vec3(0.07, 0.06, 0.05) * col.g, blackbody(1600.0 + 2800.0 * heat) * col.r, heat);
-  size *= 1.0 + 1.2 * t;
+  size *= 0.67 + 0.3 * t;
+  col *= (0.24 + 0.8 * x.y) * (1.0-exp(-11.0*t));
   return pos;
 }`;
 
@@ -657,16 +415,16 @@ vec3 animate(vec3 p, vec4 x, inout vec3 col, inout float size) {
   return p;
 }`;
 
-function impact(): Shot<EarthShot & { maps: EarthMaps; curtain: Sprites; reentry: Sprites; half: RenderTarget }> {
+function impact(): Shot<EarthShot & { curtain: Sprites; reentry: Sprites; half: RenderTarget }> {
   const start = cues.asteroidStreak + 0.7;
   return {
     id: 'impact',
+    motionBlur: 3,
     start,
     end: beat('impact').end + 0.6,
     fadeIn: 0,
     fadeOut: 1.2,
-    async setup(e) {
-      const maps = await loadEarth(e);
+    setup(e) {
       const r = rng(158);
       const nc = 30000;
       const cd = allocSprites(nc);
@@ -693,8 +451,7 @@ function impact(): Shot<EarthShot & { maps: EarthMaps; curtain: Sprites; reentry
         rd.size[i] = r.range(0.0006, 0.0015);
       }
       return {
-        maps,
-        planet: new Planet(e, maps),
+        planet: new Planet(e),
         cam: new Camera({ fov: 46, far: 100 }),
         sky: new Sprites(e, starSphere(rng(157), { count: 8000, brightness: 0.35 })),
         curtain: new Sprites(e, cd, { animate: CURTAIN, minPixels: 0.7 }),
@@ -704,25 +461,28 @@ function impact(): Shot<EarthShot & { maps: EarthMaps; curtain: Sprites; reentry
     },
     render(c, s) {
       const age = c.time - cues.asteroidImpact;
-      // Camera: low over the Gulf looking north (limb above), then a pull-back to the whole planet.
-      const closePos = v3.add(v3.add(v3.scale(SITE, 1.62), v3.scale(NORTH, -0.95)), v3.scale(EAST, -0.2));
-      const closeTarget = v3.add(v3.scale(SITE, 1.02), v3.scale(NORTH, 0.3));
-      const farPos: Vec3 = [0.55, 0.7, 3.1];
-      const farTarget: Vec3 = [0.12, 0.18, 0];
-      const k = ease.inOutCubic(smoothstep(1.2, 3.8, age));
+      // Stay over the shallow sea. No modern shoreline, Florida or Panama
+      // on a globe 66 million years before the Natural Earth maps.
+      const closePos = v3.add(v3.add(v3.scale(SITE, 1.28), v3.scale(NORTH, -0.57)), v3.scale(EAST, -0.14));
+      const closeTarget = v3.add(v3.scale(SITE, 1.02), v3.scale(NORTH, 0.10));
+      const farPos = v3.add(v3.scale(SITE, 1.54), v3.scale(NORTH, -0.82));
+      const farTarget = v3.add(SITE, v3.scale(NORTH, 0.12));
+      const k = smoothstep(0.5, 4.3, age);
       const drift = v3.scale(EAST, 0.04 * (c.time - start));
       s.cam.set({
         pos: v3.add(v3.add(v3.scale(closePos, 1 - k), v3.scale(farPos, k)), drift),
         target: v3.add(v3.scale(closeTarget, 1 - k), v3.scale(farTarget, k)),
-        up: v3.norm(v3.add(v3.scale(SITE, 1 - k), v3.scale([0, 1, 0], k))),
-        fov: 46 - 12 * k,
+        up: SITE, roll: -0.134 + 0.079 * k,
+        fov: 42 + 4 * k,
       });
       s.sky.draw(s.cam, c.time, {}, { sky: true });
-      const sun: Vec3 = v3.norm([-0.35, 0.55, 0.75]);
+      const sun: Vec3 = v3.norm([-0.82, 0.6, 0.10]);
       const yaw = (89.5 * Math.PI) / 180;
       const smoke = smoothstep(1.0, 4.0, age);
       s.planet.draw(c, s.cam, {
-        center: [0, 0, 0], radius: 1, spin: 0, yaw, tilt: 0, sunDir: sun, earth: 1, clouds: 0.52, cloudT: 0.3 + c.time * 0.004,
+        center: [0, 0, 0], radius: 1, spin: 0, yaw, tilt: 0, sunDir: sun,
+        ocean: 1, oceanColor: [0.017, 0.17, 0.22], seed: 25, seaLevel: 0.236,
+        clouds: 0.78, storm: 0.66, cloudT: 0.3 + c.time * 0.004,
         // The blast wave outruns the dust, tearing the cloud deck away as it goes.
         shock: { dir: YUCATAN, radius: 0.03 + 2.7 * (1 - Math.exp(-Math.max(age, 0) * 0.42)), amount: smoothstep(0, 0.12, age) * (1 - smoothstep(3.2, 5.2, age)) },
         atmo: 0.9, glint: 0.6,
@@ -736,13 +496,16 @@ function impact(): Shot<EarthShot & { maps: EarthMaps; curtain: Sprites; reentry
       if (age < 0) {
         // Entry: the head in a plasma sheath with an ionized wake; brightest in the atmosphere.
         const head = s.cam.project(asteroidAt(age));
-        const tail = s.cam.project(asteroidAt(age - 0.32));
+        // Almost all of the incoming flight is in vacuum. Only the last
+        // ~100 km of descent can sustain an incandescent wake.
+        const entry = 1 - smoothstep(0.006, 0.019, altitude(age));
+        const tail = s.cam.project(asteroidAt(age - 0.045));
         c.gl.enable(c.gl.BLEND);
         c.gl.blendFunc(c.gl.ONE, c.gl.ONE);
         c.fullscreen(c.e.program(TRAIL, 'trail'), {
           uHead: [(head.x - 0.5) * c.aspect, head.y - 0.5],
           uTail: [(tail.x - 0.5) * c.aspect, tail.y - 0.5],
-          uHeat: 0.7 + 1.6 * smoothstep(-0.3, 0.0, age),
+          uHeat: entry * 2.7,
         });
         c.gl.disable(c.gl.BLEND);
         return;

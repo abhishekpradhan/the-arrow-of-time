@@ -39,13 +39,16 @@ float objShadow(vec3 p, vec3 l) {
   // Only rays that pass near the lander need marching.
   vec2 b = raySphere(p, l, uLmPos + vec3(0.0, 3.2, 0.0), 7.0);
   if (b.y < 0.0) return 1.0;
-  float res = 1.0, t = 0.02, ph = 1e10;
+  float res = 1.0, t = max(b.x,0.02), ph = 1e10;
   float tmax = b.y;
   for (int i = 0; i < 64; i++) {
     float h = objectsD(p + l * t);
-    float y = h * h / (2.0 * ph);
-    float d = sqrt(max(h * h - y * y, 0.0));
-    res = min(res, 40.0 * d / max(0.0, t - y));
+    if (h < 0.0006) return 0.0;
+    // Across a bounding volume the estimate can jump. Two spheres
+    // that do not intersect must never produce a phantom occluder.
+    float y = min(h*h / (2.0*ph), min(ph,0.95*h));
+    float d = sqrt(max(h*h - y*y,0.0));
+    res = min(res, 40.0*d/max(0.001,t-y));
     ph = h;
     t += clamp(h, 0.01, 0.8);
     if (res < 0.001 || t > tmax) break;
@@ -166,13 +169,27 @@ vec3 shadeObject(vec3 p, vec3 rd, float mat, int id, float dist, float pix) {
   vec3 lq = uLmRot * (p - uLmPos);
   if (id == 1) {
     if (mat < 1.5) {
-      // Descent stage: amber-gold Kapton, crinkled, with a few black and silver patches.
-      n = foilNormal(n, lq, 17.0);
-      float patchy = smoothstep(0.64, 0.68, fbm(lq.xy * 0.7 + lq.z, 3));
-      alb = mix(vec3(0.46, 0.3, 0.08), vec3(0.42, 0.42, 0.41), patchy * 0.7);
-      spec = 1.6;
-      rough = 120.0;
-      specC = mix(vec3(1.0, 0.7, 0.28), vec3(1.0), patchy);
+      // Each of the eight insulation blankets folds around its own fasteners.
+      // Project into a panel's rest frame so the creases follow the vehicle.
+      vec3 axis = abs(uLmRot*n);
+      vec2 a = abs(lq.xz);
+      float along = abs(axis.x-axis.z)<0.4 ? (a.x-a.y)*0.7071 : min(a.x,a.y);
+      vec2 uv = vec2(along, lq.y - 1.48);
+      float fold = gfbm(uv*vec2(6.0,2.4) + gnoise(uv*8.0),4);
+      float seam = min(abs(abs(along)-0.50),abs(uv.y-1.18));
+      float aa = max(dist*pix, 0.001);
+      float tape = 1.0-smoothstep(0.009,0.021+aa,seam);
+      float hem = 1.0-smoothstep(0.015,0.087,min(uv.y,1.65-uv.y));
+      float crease = abs(gfbm(vec2(uv.x*9.2+uv.y*4.8,uv.y*5.4)+fold*1.7,3));
+      vec3 metal = mix(vec3(0.116,0.032,0.005),vec3(0.47,0.22,0.036),smoothstep(-0.4,0.4,fold));
+      metal *= 0.55 + 0.53*smoothstep(0.00,0.17,crease);
+      float banding = max(tape*0.82,hem);
+      alb = mix(metal, vec3(0.036,0.026,0.021),banding);
+      n = foilNormal(n,lq + fold*0.025, 11.0);
+      n = normalize(n + (1.0-banding)*vec3(0.26*fold,0.3*gnoise(uv*18.0),0.23*gnoise(uv*8.2)));
+      spec = (0.31 + 0.89*crease) * (1.0-0.75*banding);
+      rough = 55.0;
+      specC = vec3(1.0,0.61,0.19);
     } else if (mat < 2.5) {
       alb = vec3(0.045);
       spec = 0.25;
@@ -183,17 +200,37 @@ vec3 shadeObject(vec3 p, vec3 rd, float mat, int id, float dist, float pix) {
       vec2 w = vec2(abs(lq.x) - 0.52, up - 0.28);
       float win = sdTriangle(w, vec2(-0.3, -0.2), vec2(0.26, -0.2), vec2(0.26, 0.24));
       if (lq.z > 0.9 && win < 0.0) { alb = vec3(0.012); spec = 0.35; rough = 300.0; }
-      float hatch = sdBox(vec2(lq.x, lq.y - 3.55), vec2(0.4, 0.4));
+      float hatch = sdBox(vec2(lq.x, lq.y - 3.73), vec2(0.4, 0.4));
       if (lq.z > 1.1 && abs(hatch) < 0.025) alb = vec3(0.35, 0.35, 0.34);
     } else if (mat < 3.5) {
       // Ascent stage: grey and aluminised panels, faceted, a few of them black.
-      vec2 cell = floor(vec2(lq.x * 1.4 + lq.z * 0.6, lq.y * 1.8));
+      // Panel seams follow the local face. Keep their footprint under
+      // control as the long shot shrinks the joins below a pixel.
+      vec3 axis = abs(uLmRot * n);
+      vec2 face = axis.x > axis.z ? lq.zy : lq.xy;
+      if(axis.y > max(axis.x,axis.z)) face = lq.xz;
+      // Lapped metal skin with clipped corners, seams, fasteners and
+      // occasional diagonal creases in the aluminised blankets.
+      vec2 uv = face * vec2(1.8,2.2) + vec2(0.25,0.17);
+      vec2 cell = floor(uv);
+      vec2 st = fract(uv);
       float k = hash12(cell);
-      alb = mix(vec3(0.3, 0.31, 0.32), vec3(0.5, 0.5, 0.5), k);
-      if (k > 0.84) alb = vec3(0.05);
-      // Aluminised blankets, a softer sheen with wrinkles.
-      n = normalize(n + 0.05 * vec3(gnoise(lq.xy * 6.0), gnoise(lq.yz * 6.0 + 2.0), gnoise(lq.zx * 6.0 + 4.0)));
-      spec = 0.7;
+      alb = mix(vec3(0.21,0.223,0.23),vec3(0.36,0.36,0.357),k);
+      vec2 seam = min(st,1.0-st);
+      float aa = max(dist*pix*2.55,0.002);
+      float edge = min(seam.x,seam.y);
+      float join = smoothstep(0.006-aa,0.019+aa,edge);
+      float tape = 1.0-smoothstep(0.002,0.011+aa,abs(edge-0.035));
+      float bolt = 1.0-smoothstep(0.009,0.018+aa,length(seam-0.055));
+      float creases = (0.19+0.43*k)*gfbm(face*vec2(10,5)+gnoise(face*9.0),4);
+      alb *= (0.16+0.84*join)*(0.86+0.62*tape+0.21*gfbm(face*34.0,3)+creases);
+      alb += vec3(0.195)*bolt;
+      if (lq.z < -1.99) {
+        float wrap = smoothstep(0.018,0.033+aa,abs(lq.y-4.4));
+        alb *= mix(vec3(0.17),vec3(0.86,0.83,0.74),wrap);
+      }
+      n = normalize(n + 0.115*vec3(gnoise(lq.xy*6.0),gnoise(lq.yz*6.0+2.0),gnoise(lq.zx*6.0+4.0)));
+      spec = 0.38;
       rough = 35.0;
     } else if (mat < 4.5) {
       alb = vec3(0.45, 0.38, 0.26);
@@ -203,6 +240,9 @@ vec3 shadeObject(vec3 p, vec3 rd, float mat, int id, float dist, float pix) {
       alb = vec3(0.5, 0.42, 0.25);
       n = foilNormal(n, lq, 16.0);
       spec = 0.7; rough = 60.0; specC = vec3(1.0, 0.8, 0.45);
+    } else if (mat < 6.5) {
+      alb = vec3(0.012,0.021,0.032);
+      spec = 0.4; rough = 270.0;
     } else if (mat < 7.5) {
       alb = vec3(0.75, 0.75, 0.73);
       spec = 0.2;

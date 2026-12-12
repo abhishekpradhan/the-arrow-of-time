@@ -1,18 +1,9 @@
-// The molten Earth and the Moon-forming impact, as one continuous shot. The impact is played back
-// from a smoothed-particle-hydrodynamics simulation: a Mars-sized Theia strikes the proto-Earth
-// at 45 degrees and the mutual escape speed (SWIFT with WoMa initial conditions and ANEOS
-// equations of state; tools/assets/giant_impact/README.md).
-//
-// The Earth stays the same rendered planet from the 'earth' beat to the young Moon, so nothing
-// jumps: the camera pulls back from the battered magma world as Theia, another molten planet,
-// falls in on the orbit the simulation starts from. At first contact Theia hands over to its
-// simulated parcels. Every sprite is a parcel of rock or iron at its simulated temperature: it
-// glows as a blackbody and absorbs what lies behind it, so hot vapour is a translucent veil and
-// clumps stay solid. The Earth's own parcels show only where they rise out of the planet (the
-// hot envelope, the spray, the arms). Theia grazes the Earth and swings out on a tidal bridge;
-// its remnant falls back and hits again (cue theiaReturn), flinging out a long arm that breaks
-// into clumps and a disk. Years later (cue moonBorn) the disk has become the Moon.
-import { Camera, Planet, Sprites, allocSprites, blackbody, hash1, keys, planetLocal, prog, rng, spline, starSphere, v3, type PlanetParams, type Shot, type ShotContext, type SpriteData, type Vec3 } from '@engine';
+// Earth and Theia. SWIFT follows a grazing collision at mutual escape speed using WoMa
+// initial conditions and ANEOS equations of state (tools/assets/giant_impact/README.md).
+// Keep the molten planet as an opaque core. Resolve the sorted rock and iron parcels into
+// a luminous surface, then draw the optically thin spray. Cut to a separate, illustrative
+// time lapse in the co-rotating frame of the forming Moon.
+import { Camera, Planet, Sprites, allocSprites, blackbody, hash1, planetLocal, prog, rng, setBlend, spline, starSphere, v3, type PlanetParams, type RenderTarget, type Shot, type ShotContext, type SpriteData, type Vec3 } from '@engine';
 import META from '../../assets/giant-impact/impact.json';
 import { beat, cues, span } from '../lib';
 
@@ -222,47 +213,21 @@ function simHours(time: number): number {
   ]);
 }
 
-/**
- * One camera from the molten Earth to the young Moon (the years-later shot uses it too, so the
- * dissolve between them lines up). It opens close on the Earth, which sits right of centre with
- * the caption on the left. As Theia falls in from the left it pulls back and rises, so the
- * impact is seen from the front and a little above; it keeps rising and pulling back as the arms
- * unwind, then comes down to the Earth and the young Moon.
- */
+// Swing up over the orbital plane. Track the remnant right, then back across
+// the face of Earth. The camera needs to lead the material at apogee.
 function frame(cam: Camera, time: number) {
-  const { theia, theiaReturn: ret, moonBorn: born } = cues;
+  const { theia, theiaReturn: ret } = cues;
+  const disk = beat('accretion').start;
   const t0 = beat('earth').start - 1, hold = theia - 3.2;
-  const az = spline(time, [[t0, 0.144], [hold, 0.144], [theia, 0.02], [ret, 0.25], [born + 2, 0.5]]);
-  const el = spline(time, [[t0, 0.052], [hold, 0.056], [theia, 0.3], [theia + 2, 0.5], [ret + 1.5, 0.85], [born, 0.9], [born + 1.8, 0.42]]);
-  const dist = spline(time, [[t0, 4.37], [hold, 3.88], [theia - 1.4, 5.3], [theia, 7.0], [theia + 3, 10.5], [ret, 12], [ret + 1.8, 15], [born - 1.2, 15.5], [born + 1.4, 9.5]]);
-  const panX = spline(time, [[t0, -0.145], [hold, -0.145], [theia, -0.06], [ret, -0.15], [born, -0.2], [born + 1.8, -0.2]]);
-  const panY = spline(time, [[t0, 0.014], [hold, 0.014], [theia, 0.02], [ret, 0.06], [ret + 1.8, 0.1], [born, 0.1], [born + 1.8, 0.03]]);
+  const az = spline(time, [[t0, -0.46], [hold, -0.095], [theia, 0.02], [ret, 0.25], [disk, 0.4]]);
+  const el = spline(time, [[t0, 0.052], [hold, 0.056], [theia, 0.3], [theia + 2, 0.46], [ret, 0.79], [disk, 0.92]]);
+  const dist = spline(time, [[t0, 1.84], [hold, 2.52], [theia - 1.4, 4.19], [theia, 6.25], [theia + 2.7, 10.95], [ret, 8.9], [ret + 0.95, 12.7], [disk, 14.4]]);
+  const panX = spline(time, [[t0, -0.365], [hold, -0.325], [theia, -0.06], [theia + 2.22, 0.15], [ret - 0.38, -0.092], [disk, 0.08]]);
+  const panY = spline(time, [[t0, 0.426], [hold, 0.188], [theia, -0.02], [theia + 2.5, -0.05], [theia + 3.75, 0.045], [ret, -0.07], [ret + 0.74, -0.11], [disk, 0.006]]);
   const fov = spline(time, [[t0, 32], [hold, 32], [theia, 36]]);
-  cam.set({ pos: [Math.sin(az) * dist * Math.cos(el), dist * Math.sin(el), Math.cos(az) * dist * Math.cos(el)], target: [0, 0, 0], fov });
+  cam.set({ pos: [Math.sin(az) * dist * Math.cos(el), dist * Math.sin(el), Math.cos(az) * dist * Math.cos(el)],
+    target: [0, 0, 0], fov, roll: -0.17 * prog(time, hold, ret) });
   cam.pan(panX * dist, panY * dist);
-  // Then down to the young Earth, arriving at the oceans shot's view as that shot dissolves in.
-  const k = prog(time, born - 1.0, beat('oceans').start - 0.2, 'inOutSine');
-  if (k > 0) {
-    const v = youngEarthView(time);
-    cam.set({ pos: v3.lerp(cam.pos, v.pos, k), target: v3.lerp(cam.target, v.target, k), fov: fov + (v.fov - fov) * k });
-  }
-}
-
-/** The camera of the oceans shot (which continues from here): the Earth large, right of centre. */
-export function youngEarthView(time: number): { pos: Vec3; target: Vec3; fov: number } {
-  const t = time - beat('oceans').start;
-  return { pos: [0.3, 0.35, keys(t, [[-1, 5.2], [9, 4.3, 'inOutSine']])], target: [-0.5, 0, 0], fov: 34 };
-}
-
-/**
- * Where the Moon hangs in the last shots: on one line of sight from the oceans camera, close (a
- * few Earth radii, just outside the Roche limit) when it has just formed, farther by the time
- * the oceans form. Across the dissolve it seems to recede.
- */
-export function moonAt(recede: number): Vec3 {
-  const eye: Vec3 = [0.3, 0.35, 5.2];
-  const dir = v3.norm([-0.5, 0.03, -1]);
-  return v3.add(eye, v3.scale(dir, 8.5 + 7.5 * recede));
 }
 
 /** Direction to the Sun (world). */
@@ -273,12 +238,15 @@ const SUN: Vec3 = v3.norm([-0.7, 0.3, 0.6]);
  * sprite; x.y fades the whole sprite (parcels half hidden by the Earth, Theia's hand-over).
  */
 const SHADE = `
+uniform float uSpray;
 vec4 shade(vec2 q, vec3 col, vec4 x) {
   float g = exp(-0.5 * dot(q, q));
+  if (uSpray > 0.0) {
+    vec3 hot = vec3(3.5, 1.26, 0.31) + 1.6 * col;
+    return vec4(hot * (x.z * x.y * (0.06 + 2.0 * x.w) * g), 0.0);
+  }
   float a = 1.0 - exp(-x.x * g);
-  // Loose droplets (x.z) carry a white-hot core in a dimmer halo: beads of melt, not soft balls.
-  col *= 1.0 + 3.2 * x.z * g * g * g;
-  return vec4(col * a, a) * x.y;
+  return vec4(col * vec3(1.0,0.62,0.34) * a, a) * x.y;
 }`;
 
 /**
@@ -295,12 +263,12 @@ function bombardment(time: number): [number, number, number, number][] {
   const r = rng(11);
   const list: [number, number, number, number][] = [];
   for (let k = 0; k < 40; k++) {
-    const t0 = 93 + k / 1.6 + r.range(-0.3, 0.3);
+    const t0 = beat('earth').start - 1 + k / 1.6 + r.range(-0.3, 0.3);
     const dir = r.onSphere();
     // Prefer the visible hemisphere (+z faces the camera in local coordinates at yaw 0).
     const d: Vec3 = [dir[0], dir[1] * 0.8, Math.abs(dir[2]) * 0.8 + 0.3];
     const age = time - t0;
-    if (age >= 0 && age < 5 && t0 < cues.theia - 1) list.push([d[0], d[1], d[2], age]);
+    if (age >= 0 && age < 5 && t0 < cues.theia - 4.5) list.push([d[0], d[1], d[2], age]);
   }
   return list.slice(-6);
 }
@@ -328,10 +296,11 @@ function earthParams(time: number, scars: boolean): PlanetParams {
     sunColor: [1.3 + 0.3 * warm, 1.2 + 0.35 * warm, 1.05 + 0.4 * warm],
     crust: spline(time, [[beat('earth').start - 1, 0.25], [theia - 1, 0.55], [theia + 1.5, 0.12], [born, 0.25], [oceans, 0.6]]),
     atmo: spline(time, [[theia, 0.45], [theia + 1, 0.8], [born, 0.6]]),
-    atmoColor: [0.9, 0.45, 0.2],
-    haze: 0.05,
+    atmoColor: [1, 0.29, 0.12],
+    relief: 1.35,
+    haze: 0.025,
     hazeColor: [0.6, 0.3, 0.15],
-    nightGlow: spline(time, [[theia, 1], [theia + 1, 1.6], [born, 1.3]]),
+    nightGlow: spline(time, [[theia, 0.18], [theia + 1, 0.74], [born, 0.38]]),
     impacts,
     depthTest: true,
   };
@@ -343,6 +312,7 @@ interface SimState {
   earth: Planet;
   theia: Planet;
   sph: Sprites;
+  melt: RenderTarget;
   flash: Sprites;
   flashData: SpriteData;
   cam: Camera;
@@ -358,8 +328,8 @@ interface SimState {
 export function giantImpact(): Shot<SimState> {
   return {
     ...span('earth', { dIn: 1.0 }),
-    end: cues.moonBorn + 0.6,
-    fadeOut: 1.4,
+    end: beat('accretion').start,
+    fadeOut: 0,
     // The spray moves fast: two samples streak the sparks instead of strobing them.
     motionBlur: 2,
     async setup(e) {
@@ -372,6 +342,7 @@ export function giantImpact(): Shot<SimState> {
         crack: crustPattern(data),
         earth: new Planet(e),
         theia: new Planet(e),
+        melt: e.target({ format: 'rgba16f' }),
         sph: new Sprites(e, buf, { shade: SHADE, minPixels: 0.7, extent: 3 }),
         flash: new Sprites(e, flashData, { minPixels: 1, maxPixels: 700 }),
         flashData,
@@ -391,7 +362,7 @@ export function giantImpact(): Shot<SimState> {
       s.earth.draw(c, s.cam, earthParams(c.time, true));
       // Theia is a planet until first contact, then hands over to its simulated parcels under
       // the flash.
-      const solid = 1 - prog(hours, -0.01, 0.05);
+      const solid = 1 - prog(hours, 0.015, 0.115);
       if (solid > 0) {
         s.theia.draw(c, s.cam, {
           center: theiaAt(hours), radius: 0.6, spin: c.time * 0.1, tilt: 0.5, sunDir: SUN, seed: 7, lava: 1, crust: 0.7,
@@ -408,10 +379,10 @@ export function giantImpact(): Shot<SimState> {
         F.position.set(p, j * 6);
         F.position.set(p, j * 6 + 3);
         const hot = on * Math.exp(-age * 4.5), warm = on * Math.exp(-age * 1.8);
-        F.color.set([7 * hot, 5.6 * hot, 3.8 * hot], j * 6);
+        F.color.set([12 * hot, 8.6 * hot, 5.8 * hot], j * 6);
         F.color.set([0.7 * warm, 0.32 * warm, 0.1 * warm], j * 6 + 3);
-        F.size[j * 2] = 0.1 + 0.15 * Math.min(age, 1);
-        F.size[j * 2 + 1] = 0.35 + 0.35 * Math.min(age, 1.5);
+        F.size[j * 2] = 0.18 + 0.13 * Math.max(0, Math.min(age, 1));
+        F.size[j * 2 + 1] = 0.5 + 0.33 * Math.max(0, Math.min(age, 1.5));
       });
       s.flash.update(F);
       s.flash.draw(s.cam, c.time, {}, { blend: 'add' });
@@ -438,7 +409,7 @@ function drawSim(c: ShotContext, s: SimState, hours: number) {
   // Theia's centre, for sunlight on it while it is still a planet.
   const tc = theiaAt(hours);
   const theiaLit = 1 - prog(hours, -0.05, 0.6);
-  const theiaIn = prog(hours, -0.03, 0.01);
+  const theiaIn = prog(hours, 0.005, 0.095);
   let live = 0;
   for (let i = 0; i < n; i++) {
     if (H[k * n + i] === GONE || H[k2 * n + i] === GONE) continue;
@@ -507,50 +478,124 @@ function drawSim(c: ShotContext, s: SimState, hours: number) {
     // the parcel's mass spread over it as optical depth, so neighbours merge into a continuous
     // fluid. Parcels at the smoothing-length cap are unresolved, isolated droplets: small, soft
     // sparks.
-    const spark = hh > 0.09;
+    const spark = prog(hh, 0.074, 0.107);
     const rr = Math.hypot(x, y, z);
-    // (Close to the Earth they are its hot vapour envelope: a soft glow rather than sparks.)
-    const veil = spark ? 1 - prog(rr, 1.3, 2.3) : 0;
+    const veil = spark * (1 - prog(rr, 1.3, 2.3));
     // Once the first shock has passed, what hangs just above the Earth is that envelope too:
     // thin enough to see the magma ocean through.
     const envelope = (1 - prog(rr, 1.15, 1.7)) * prog(hours, 0.8, 2.5);
     // Theia's cool melt keeps its crust: dark plates between bright cracks.
     const crust = (D.kind[i] & 1) === 1 ? 1 - Math.min(1, Math.max(0, (tcode - CRUST_LO) / (CRUST_HI - CRUST_LO))) : 0;
-    const glow = limb * (spark ? 0.9 - 0.4 * veil : 1) * (1 + crust * (4 * s.crack[i] - 0.85));
+    const glow = limb * (1 - 0.12 * spark - 0.4 * veil) * (1 + crust * (4 * s.crack[i] - 0.85));
     O.color[r * 3] = GLOW[ti] * glow + rock * 0.6;
     O.color[r * 3 + 1] = GLOW[ti + 1] * glow + rock * 0.45;
     O.color[r * 3 + 2] = GLOW[ti + 2] * glow + rock * 0.32;
     // Isolated droplets vary in size (a hash per parcel), so the spray is embers of every size
     // rather than confetti; the fluid's parcels are drawn wider and thinner so they merge.
     const jit = hash1(i * 7 + 3);
-    const sig = spark ? 0.0065 + 0.015 * jit * jit + 0.1 * veil : Math.max(0.012, 0.72 * hh * grow);
+    const bulk = Math.max(0.012, Math.min(0.072, 0.55 * hh * grow));
+    const sig = bulk + spark * (0.004 + 0.008 * jit * jit + 0.019 * veil - bulk);
+    const tau = Math.min(2.4, 1.25 * grow ** 3 * (sigRef / bulk) ** 2);
     O.size[r] = sig;
-    O.extra[r * 4] = (spark ? (0.45 + 0.45 * jit) * (1 - 0.7 * veil) : Math.min(2.5, 1.3 * grow ** 3 * (sigRef / sig) ** 2)) * (1 - 0.88 * envelope);
+    O.extra[r * 4] = (tau + spark * ((0.38 + 0.42 * jit) * (1 - 0.76 * veil) - tau)) * (1 - 0.88 * envelope);
     O.extra[r * 4 + 1] = s.vis[i];
-    O.extra[r * 4 + 2] = spark ? 1 - veil : 0;
+    O.extra[r * 4 + 2] = spark * (1 - 0.89 * veil);
+    O.extra[r * 4 + 3] = jit ** 5;
   }
   s.sph.update(O);
-  s.sph.draw(s.cam, c.time, {}, { blend: 'premul', count: live });
+  s.melt.clear(0, 0, 0, 0);
+  s.sph.draw(s.cam, c.time, { uSpray: 0 }, { blend: 'premul', count: live });
+  c.target.bind();
+  const focus = s.cam.project(v3.scale(tc, theiaLit));
+  setBlend(c.gl, 'premul');
+  c.fullscreen(c.e.program('#include <arrow-of-time/ejecta>', 'ejecta'), {
+    uMelt: s.melt, uAt: [focus.x, focus.y], uAge: c.time - cues.theia,
+  });
+  setBlend(c.gl, 'none');
+  s.sph.draw(s.cam, c.time, { uSpray: 1 }, { blend: 'add', sizeScale: 0.29, count: live });
 }
 
-/** Years later: a molten Earth and the newborn Moon, close and huge. */
-export function youngMoon(): Shot<{ cam: Camera; sky: Sprites; earth: Planet; moon: Planet }> {
+// The new satellite stays in view while we pull back. The final position,
+// angular size and lighting carry into the storm seen from the ground.
+const MOON: Vec3 = [1.985, 0, 3.185];
+
+// Debris orbits prograde, faster in the inner disk. Near the forming Moon,
+// a second population of fragments falls in on curved paths at staggered times.
+const ORBITS = `
+uniform vec3 uMoon;
+uniform float uGrow, uClear, uRadius;
+vec3 animate(vec3 p, vec4 x, inout vec3 col, inout float size) {
+  if (x.w > 0.0) {
+    float f = smoothstep(x.y, x.z, uTime);
+    float a = p.y + (1.0 + 0.4*f)*uTime*x.x;
+    vec3 d = vec3(p.x*sin(a), p.z*cos(a+0.4), p.x*cos(a));
+    vec3 q = uMoon + d*(1.0-f*f);
+    col *= (0.24 + 2.6*f*f) * smoothstep(0.13,0.56,p.x);
+    return q;
+  }
+  float a = p.y + uTime*(1.6/(p.x*sqrt(p.x)) - 0.214);
+  vec3 q = vec3(p.x*sin(a), p.z*cos(a+x.z), p.x*cos(a));
+  float clear = length(q-uMoon);
+  col *= mix(1.0,smoothstep(uRadius,1.0,clear),uGrow) * (1.0 - 0.97*uClear);
+  col *= 0.65 + 0.35*cos(x.x + uTime*x.y);
+  return q;
+}`;
+
+function fragments(): SpriteData {
+  const random = rng(463);
+  const particles = allocSprites(32500);
+  const duration = cues.moonBorn - beat('accretion').start;
+  for (let i = 0; i < particles.size.length; ++i) {
+    const local = i < 3500;
+    const rad = local ? random.range(0.2, 1.4) : random.range(1.16, 4.35);
+    particles.position.set([rad, random.range(0, 2 * Math.PI), random.gauss() * (local ? 0.14 : 0.075)], 3 * i);
+    if (local) {
+      const end = random.range(0.18, 1.2) * duration;
+      particles.extra!.set([random.range(0.44, 1.26), end - random.range(0.65, 1.4), end, 1], 4 * i);
+    } else {
+      particles.extra!.set([random.range(0, 6.28), random.range(1, 5), random.range(0, 6.28), 0], 4 * i);
+    }
+    const b = 0.2 + 5.7 * random.next() ** 5;
+    particles.color.set([b, 0.39 * b, 0.11 * b], i * 3);
+    particles.size[i] = (local ? 0.75 : 1) * (0.00065 + 0.0043 * random.next() ** 5);
+  }
+  return particles;
+}
+
+export function youngMoon(): Shot<{ cam: Camera; sky: Sprites; earth: Planet; moon: Planet; fragments: Sprites }> {
   return {
-    ...span('moon', { dOut: 1.2 }),
-    start: cues.moonBorn - 0.8,
-    fadeIn: 1.4,
+    ...span('accretion', { dOut: 0, dIn: 0 }),
+    motionBlur: 4,
     setup: (e) => ({
-      cam: new Camera({ fov: 36, far: 500 }),
+      cam: new Camera({ fov: 34, far: 500 }),
       sky: new Sprites(e, starSphere(rng(100), { count: 8000, brightness: 0.35 })),
       earth: new Planet(e),
       moon: new Planet(e),
+      fragments: new Sprites(e, fragments(), { animate: ORBITS, minPixels: 0.65 }),
     }),
     render(c, s) {
-      frame(s.cam, c.time);
+      const grow = prog(c.time, beat('accretion').start, cues.moonBorn, 'inOutSine');
+      const clear = prog(c.time, beat('accretion').start + 0.5, beat('oceans').start, 'inOutSine');
+      const radius = 0.27 * Math.cbrt(0.014 + 0.986 * grow ** 1.5);
+      const k = Math.sin(Math.PI * 0.5 * c.p);
+      // Keep the lens below the plane, gradually rising towards it.
+      // Compose the Moon in camera coordinates to land precisely on the next shot.
+      const el = -0.165 + 0.137 * k;
+      const fwd: Vec3 = [0, -Math.sin(el), -Math.cos(el)];
+      const up: Vec3 = [0, Math.cos(el), -Math.sin(el)];
+      const depth = 3.71 + 0.58*k;
+      const target = v3.sub(v3.sub(MOON, v3.scale(up, 0.35 - 0.181*k)), [0.51 + 0.201*k,0,0]);
+      s.cam.set({ pos: v3.sub(target,v3.scale(fwd, depth)), target, roll: -0.122 });
       s.sky.draw(s.cam, c.time, {}, { sky: true });
-      // A magma ocean, its crust just forming (the oceans shot carries on from this look).
       s.earth.draw(c, s.cam, earthParams(c.time, false));
-      s.moon.draw(c, s.cam, { center: moonAt(0), radius: 0.27, spin: c.time * 0.03, sunDir: SUN, seed: 41, lava: 0.7, crust: 0.45, moon: 0.3, nightGlow: 1.2, depthTest: true });
+      s.moon.draw(c, s.cam, { center: MOON, radius, spin: 2.4 + c.t * 0.23, sunDir: SUN,
+        seed: 41, lava: 1 - 0.91 * clear, crust: 0.16 + 0.72 * clear, nightGlow: 1.1 - 0.94 * clear, relief: 1.3,
+        sunColor: [4.6, 4, 3.45], depthTest: true });
+      const disk = { uMoon: MOON, uGrow: grow, uClear: clear, uRadius: radius };
+      setBlend(c.gl, 'premul');
+      c.fullscreen(c.e.program('#include <arrow-of-time/lunar-disk>', 'lunar-disk'), { ...s.cam.uniforms(), ...disk });
+      setBlend(c.gl, 'none');
+      s.fragments.draw(s.cam, c.t, disk, { depthTest: true });
     },
   };
 }

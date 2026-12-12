@@ -1,22 +1,22 @@
 // Typography for The Arrow of Time: every caption is generated from timeline.json.
-import { drawText, ease, fontString, lifeOf, type TextItem, type TextStyle } from '@engine';
+import { drawText, ease, fontString, layoutGlyphs, lifeOf, type TextItem, type TextStyle } from '@engine';
 import T from './timeline.json';
 
 export const STYLE = {
   era: {
     family: 'Jost',
     weight: 400,
-    size: 22,
-    tracking: 0.42,
+    size: 25,
+    tracking: 0.28,
     uppercase: true,
-    color: '#eadfcd',
+    color: '#f1d8af',
     shadow: { color: 'rgba(0,0,0,0.72)', blur: 14 },
   },
   title: {
     family: 'Cinzel',
     weight: 500,
-    size: 58,
-    tracking: 0.16,
+    size: 51,
+    tracking: 0.13,
     uppercase: true,
     color: '#ffffff',
     shadow: { color: 'rgba(0,0,0,0.49)', blur: 24 },
@@ -26,8 +26,8 @@ export const STYLE = {
     family: 'Cormorant Garamond',
     weight: 500,
     italic: true,
-    size: 35,
-    tracking: 0.02,
+    size: 45,
+    tracking: 0.012,
     color: '#f3ece1',
     shadow: { color: 'rgba(0,0,0,0.81)', blur: 16 },
   },
@@ -35,15 +35,15 @@ export const STYLE = {
     family: 'Cormorant Garamond',
     weight: 400,
     italic: true,
-    size: 44,
-    tracking: 0.03,
+    size: 51,
+    tracking: 0.018,
     color: '#efe7da',
     glow: { color: 'rgba(255,230,200,0.06)', blur: 18 },
   },
   small: {
     family: 'Jost',
     weight: 400,
-    size: 20,
+    size: 26,
     tracking: 0.05,
     color: '#cfc6b8',
     shadow: { color: 'rgba(0,0,0,0.6)', blur: 10 },
@@ -51,12 +51,12 @@ export const STYLE = {
   main: {
     family: 'Cinzel',
     weight: 500,
-    size: 92,
-    tracking: 0.2,
+    size: 118,
+    tracking: 0.14,
     uppercase: true,
     color: '#ffffff',
     shadow: { color: 'rgba(40,10,0,0.3)', blur: 40 },
-    glow: { color: 'rgba(255,200,140,0.3)', blur: 36 },
+    glow: { color: 'rgba(255,200,140,0.17)', blur: 36 },
   },
 } satisfies Record<string, TextStyle>;
 
@@ -64,7 +64,10 @@ export const STYLE = {
 export type LayoutSpec = Anchor | { at?: Anchor; x?: number; y?: number };
 export type Anchor = 'lower' | 'lower-left' | 'lower-right' | 'left' | 'right' | 'upper-left' | 'upper-right' | 'upper' | 'center';
 
-type Beat = (typeof T.beats)[number] & {
+export type Beat = {
+  start: number;
+  end: number;
+  card: string;
   era?: string;
   title?: string;
   line?: string;
@@ -76,8 +79,10 @@ type Beat = (typeof T.beats)[number] & {
   /** A line with line breaks arrives a line at a time, this many seconds apart (a quotation read
    * at the pace it was spoken). */
   lineStagger?: number;
+  /** Montage dates and their short lines arrive together with the chord. */
+  onBeat?: boolean;
   /** Fast cards; each may override the beat's `layout` to sit clear of its scene. */
-  montage?: { t: number; until?: number; year?: number; era: string; title: string; layout?: LayoutSpec }[];
+  montage?: { t: number; until?: number; year?: number; era: string; title: string; line?: string; layout?: LayoutSpec }[];
 };
 
 export interface Place {
@@ -117,20 +122,24 @@ export function scrimFor(p: Place): { center: [number, number]; radius: [number,
   return { center: [cx, cy], radius: p.align === 'center' ? [0.5, 0.34] : [0.36, 0.42] };
 }
 
-/**
- * Era label / title / line, staggered in, sharing one exit, placed by the beat's `layout`.
- * Side-aligned cards drift a few pixels toward the centre over their life.
- */
-function chapter(b: Beat): TextItem {
+/** The card and its pool of shade enter and leave together, even on a short cut. */
+export function cardTiming(b: Beat) {
   const start = b.start + 0.5 + (b.captionDelay ?? 0);
   const end = b.captionUntil ?? b.end - 0.25;
+  const fade = b.onBeat ? Math.min(0.25, (end - start) * 0.13) : Math.min(0.82, (end - start) * 0.22);
+  return { start, end, fade };
+}
+
+/** Settle the words quickly, then hold them still while the camera moves. */
+function chapter(b: Beat): TextItem {
+  const { start, end, fade } = cardTiming(b);
   const place = placeOf(b.layout);
-  const lines: { text: string; style: TextStyle; delay: number; gap: number; mode: 'blur' | 'letters' | 'fade' }[] = [];
-  if (b.era) lines.push({ text: b.era, style: STYLE.era, delay: 0, gap: 0, mode: 'blur' });
-  if (b.title) lines.push({ text: b.title, style: STYLE.title, delay: b.era ? 0.35 : 0, gap: b.era ? 66 : 0, mode: 'letters' });
+  const lines: { text: string; style: TextStyle; delay: number; gap: number; mode: 'blur' | 'fade' }[] = [];
+  if (b.era) lines.push({ text: b.era, style: STYLE.era, delay: 0, gap: 0, mode: 'fade' });
+  if (b.title) lines.push({ text: b.title, style: STYLE.title, delay: b.era ? 0.25 : 0, gap: b.era ? 62 : 0, mode: 'blur' });
   b.line?.split('\n').forEach((text, i) => {
     const gap = i > 0 ? 46 : b.title ? 58 : b.era ? 54 : 0;
-    lines.push({ text, style: STYLE.line, delay: (b.title ? 1.1 : 0.6) + i * (b.lineStagger ?? 1.2), gap, mode: 'blur' });
+    lines.push({ text, style: STYLE.line, delay: b.onBeat ? 0 : (b.title ? 0.75 : b.era ? 0.36 : 0) + i * (b.lineStagger ?? 1.2), gap, mode: 'blur' });
   });
   // Baselines relative to the first line, and the block's ink extent (design px).
   const baselines: number[] = [];
@@ -138,20 +147,17 @@ function chapter(b: Beat): TextItem {
   const top = baselines[0] - lines[0].style.size * 0.74;
   const bottom = baselines[baselines.length - 1] + lines[lines.length - 1].style.size * 0.24;
   const anchorOffset = place.v === 'top' ? top : place.v === 'bottom' ? baselines[baselines.length - 1] : (top + bottom) / 2;
-  const side = place.align !== 'center';
   return {
     start,
     end,
     draw(ctx, t, L) {
-      const life0 = lifeOf(t, start, end, 1.1, 0.9);
-      const drift = side ? (place.align === 'left' ? 1 : -1) * 9 * L.s * ease.inOutSine(life0.lifeP) : 0;
-      const x = place.x * L.w + drift;
+      const x = place.x * L.w;
       const y0 = L.top + place.y * (L.bottom - L.top) - anchorOffset * L.s;
       lines.forEach((l, i) => {
         const s0 = start + l.delay;
         if (t < s0) return;
         const y = y0 + baselines[i] * L.s;
-        const life = lifeOf(t, s0, end, l.mode === 'letters' ? 1.6 : 1.1, 0.9);
+        const life = lifeOf(t, s0, end, fade, fade);
         // Hanging punctuation: a quotation's opening mark sits out in the margin, so the words of
         // every line (and the era above) share one left edge.
         let hang = 0;
@@ -164,44 +170,28 @@ function chapter(b: Beat): TextItem {
           outP: life.outP,
           lifeP: life.lifeP,
           mode: l.mode,
-          blur: l.mode === 'letters' ? 10 : 12,
-          trackingDrift: l.style === STYLE.title ? 0.04 : 0.02,
+          blur: b.onBeat ? 2 : 6,
         });
       });
     },
   };
 }
 
-/** Fast date/title flashes for the civilization montage. */
+/** Keep the words and the shade on one envelope. Leave two frames clear before the cut. */
+export function montageCard(b: Beat, i: number): Beat | undefined {
+  const m = b.montage?.[i];
+  if (!m?.line) return;
+  const end = b.montage?.[i + 1]?.t ?? b.end;
+  return {
+    card: 'chapter', onBeat: true, line: m.line, era: m.era, layout: m.layout ?? b.layout,
+    start: m.t, end, captionDelay: -0.5, captionUntil: m.until ?? end - 2 / T.fps,
+  };
+}
+
 function montage(b: Beat): TextItem[] {
-  const m = b.montage ?? [];
-  return m.map((it, i) => {
-    const at = placeOf((it.layout ?? b.layout) as LayoutSpec | undefined);
-    const next = i + 1 < m.length ? m[i + 1].t : b.end;
-    const start = it.t;
-    const end = it.until ?? next - 0.02;
-    const inDur = Math.min(0.35, (end - start) * 0.3);
-    const outDur = Math.min(0.3, (end - start) * 0.25);
-    return {
-      start,
-      end,
-      draw(ctx, t, L) {
-        const life = lifeOf(t, start, end, inDur, outDur);
-        // The era sits 66 px above the title's baseline; the pair is anchored by the beat's layout.
-        const y = L.top + at.y * (L.bottom - L.top);
-        const base = at.v === 'top' ? y + 66 * L.s + 44 * L.s : at.v === 'middle' ? y + 33 * L.s : y;
-        const x = at.x * L.w;
-        drawText(ctx, it.era, x, base - 66 * L.s, STYLE.era, L.s, at.align, { inP: life.inP, outP: life.outP, mode: 'fade' });
-        drawText(ctx, it.title, x, base, STYLE.title, L.s, at.align, {
-          inP: life.inP,
-          outP: life.outP,
-          lifeP: life.lifeP,
-          mode: 'blur',
-          blur: 8,
-          trackingDrift: 0.06,
-        });
-      },
-    };
+  return (b.montage ?? []).flatMap((_, i) => {
+    const card = montageCard(b, i);
+    return card ? [chapter(card)] : [];
   });
 }
 
@@ -217,7 +207,7 @@ function whisper(start: number, end: number, text: string, y = 0.52): TextItem {
         lifeP: life.lifeP,
         mode: 'blur',
         blur: 16,
-        trackingDrift: 0.03,
+        trackingDrift: 0.012,
       });
     },
   };
@@ -228,74 +218,44 @@ function mainTitle(start: number, end: number, text: string): TextItem {
     start,
     end,
     draw(ctx, t, L) {
-      const life = lifeOf(t, start, end, 2.6, 1.8);
-      drawText(ctx, text, L.w / 2, L.top + 0.54 * (L.bottom - L.top), STYLE.main, L.s, 'center', {
-        inP: life.inP,
-        outP: life.outP,
-        lifeP: life.lifeP,
-        mode: 'letters',
-        blur: 18,
-        trackingDrift: 0.08,
+      // Small connecting words centred on the cap height, with an optical
+      // space on either side. Let the whole title resolve as one image.
+      const life = lifeOf(t, start, end, Math.min(2.25, (end - start) * 0.31), 1.15);
+      const tracking = STYLE.main.tracking + 0.036 * ease.inOutSine(life.lifeP);
+      const gap = (44 + 14 * life.lifeP) * L.s;
+      const words = text.split(' ').map((word) => {
+        const size = /^(the|of)$/i.test(word) ? 56 : STYLE.main.size;
+        const style = { ...STYLE.main, size, tracking };
+        const { width } = layoutGlyphs(ctx, word, style, L.s, tracking * size * L.s);
+        return { word, style, width };
       });
+      const width = words.reduce((w, word) => w + word.width + gap, -gap);
+      let x = (L.w - width) / 2;
+      for (const { word, style, width } of words) {
+        const y = (L.top + L.bottom) / 2 + 0.36 * style.size * L.s;
+        drawText(ctx, word, x, y, style, L.s, 'left', {
+          inP: life.inP, outP: life.outP, mode: 'blur', blur: 19,
+        });
+        x += width + gap;
+      }
     },
   };
 }
 
-/** The film's signature: a hairline arrow that draws itself left to right beneath the title. */
-function arrowLine(start: number, end: number, y = 0.63): TextItem {
-  return {
-    start,
-    end,
-    draw(ctx, t, L) {
-      const life = lifeOf(t, start, end, 2.2, 1.6);
-      const grow = ease.inOutCubic(life.inP);
-      const alpha = 1 - ease.inOutSine(life.outP);
-      if (grow <= 0 || alpha <= 0) return;
-      const w = 520 * L.s;
-      const x0 = L.w / 2 - w / 2;
-      const x1 = x0 + w * grow;
-      const yy = L.top + y * (L.bottom - L.top);
-      ctx.globalAlpha = alpha;
-      const g = ctx.createLinearGradient(x0, 0, x1, 0);
-      g.addColorStop(0, 'rgba(255,230,200,0)');
-      g.addColorStop(0.35, 'rgba(255,230,200,0.55)');
-      g.addColorStop(1, 'rgba(255,240,220,0.95)');
-      ctx.strokeStyle = g;
-      ctx.lineWidth = Math.max(1, 1.4 * L.s);
-      ctx.beginPath();
-      ctx.moveTo(x0, yy);
-      ctx.lineTo(x1, yy);
-      ctx.stroke();
-      // Arrowhead with a soft glow.
-      const h = 9 * L.s;
-      ctx.shadowColor = 'rgba(255,200,150,0.9)';
-      ctx.shadowBlur = 14 * L.s;
-      ctx.strokeStyle = 'rgba(255,245,230,1)';
-      ctx.beginPath();
-      ctx.moveTo(x1 - h, yy - h * 0.6);
-      ctx.lineTo(x1, yy);
-      ctx.lineTo(x1 - h, yy + h * 0.6);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 1;
-    },
-  };
-}
-
-/** The end credit: small tracked capitals under the title's arrow. */
+/** Closing credit set beneath the title. */
 function credit(start: number, end: number, text: string): TextItem {
   return {
     start,
     end,
     draw(ctx, t, L) {
-      const life = lifeOf(t, start, end, 1.4, 1.2);
-      drawText(ctx, text, L.w / 2, L.top + 0.7 * (L.bottom - L.top), STYLE.era, L.s, 'center', {
+      const life = lifeOf(t, start, end, 0.75, 1.0);
+      drawText(ctx, text, L.w / 2, L.top + 0.684 * (L.bottom - L.top), STYLE.era, L.s, 'center', {
         inP: life.inP,
         outP: life.outP,
         lifeP: life.lifeP,
         mode: 'blur',
         blur: 8,
-        trackingDrift: 0.03,
+        trackingDrift: 0.012,
       });
     },
   };
@@ -336,14 +296,13 @@ export function buildText(): TextItem[] {
   for (const b of T.beats as Beat[]) {
     if (b.card === 'chapter') items.push(chapter(b));
     else if (b.card === 'montage') items.push(...montage(b));
-    else if (b.card === 'whisper' && b.line) items.push(whisper(b.start + 0.6, b.end - 0.2, b.line, b.layout ? placeOf(b.layout).y : undefined));
+    else if (b.card === 'whisper' && b.line) items.push(whisper(b.start + (b.captionDelay ?? 0.6), b.captionUntil ?? b.end - 0.2, b.line, b.layout ? placeOf(b.layout).y : undefined));
   }
-  for (const l of T.prologueLines) items.push(whisper(l.start, l.end, l.text));
-  for (const l of T.epilogueLines) items.push(whisper(l.start, l.end, l.text));
+  const whispers: { start: number; end: number; text: string; y?: number }[] = [...T.prologueLines, ...T.epilogueLines];
+  for (const l of whispers) items.push(whisper(l.start, l.end, l.text, l.y));
   for (const c of T.titleCards as { start: number; end: number; text: string; credit?: string }[]) {
     items.push(mainTitle(c.start, c.end, c.text));
-    items.push(arrowLine(c.start + 1.2, c.end));
-    if (c.credit) items.push(credit(c.start + 2.0, c.end, c.credit));
+    if (c.credit) items.push(credit(c.start + 1.55, c.end, c.credit));
   }
   items.push(credits(T.credits));
   return items;

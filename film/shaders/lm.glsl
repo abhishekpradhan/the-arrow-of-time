@@ -71,11 +71,23 @@ float lmMap(vec3 p, out float mat) {
   vec2 a = abs(q.xz);
   float oct = max(max(a.x, a.y) - 2.1, (a.x + a.y) * 0.7071 - 2.0);
   float ds = max(oct, abs(q.y) - 0.83);
+  // The thermal blankets slope back at the lower lip. A recessed skirt
+  // catches the glancing light above the engine instead of a razor edge.
+  ds = max(ds, 0.7071*(oct - q.y - 0.62));
+  ds = max(ds, 0.7071*(oct + q.y - 0.765));
   d = ds;
   mat = 1.0;
   // The top deck (black) is a thin plate over the foil.
   float deck = max(oct + 0.02, abs(q.y - 0.84) - 0.02);
   if (deck < d) { d = deck; mat = 2.0; }
+  float skirt = max(oct + 0.17, abs(q.y + 0.82) - 0.065);
+  if (skirt < d) { d = skirt; mat = 2.0; }
+  // Paired diagonal supports where the four landing legs hinge out.
+  vec2 folded = vec2(max(a.x,a.y),min(a.x,a.y));
+  vec3 side = vec3(folded.x,p.y,folded.y);
+  float truss = sdCapsule(side,vec3(2.19,2.96,0),vec3(1.7,2.65,1.22),0.058);
+  truss = min(truss,sdCapsule(side,vec3(2.19,2.96,0),vec3(1.95,1.57,1.0),0.049));
+  if (truss < d) { d=truss; mat=4.0; }
   // The engine bell under the stage.
   float bell = max(sdCone(p - vec3(0.0, 1.27, 0.0), 0.22, 0.74, 0.58), -sdCone(p - vec3(0.0, 1.24, 0.0), 0.22, 0.7, 0.54));
   if (bell < d) { d = bell; mat = 9.0; }
@@ -119,7 +131,16 @@ float lmMap(vec3 p, out float mat) {
   // Midsection and aft equipment bay.
   float mid = sdBox(p - vec3(0.0, 4.35, -0.75), vec3(1.2, 1.05, 0.55));
   mid = max(mid, dot(p - vec3(0.0, 5.4, -0.75), normalize(vec3(0.0, 1.0, -0.35))));
-  float aft = sdBox(p - vec3(0.0, 4.45, -1.65), vec3(0.95, 0.5, 0.4));
+  vec3 rear = p - vec3(0.0, 4.45, -1.65);
+  float aft = sdRoundBox(rear, vec3(0.95, 0.5, 0.4), 0.035);
+  aft = max(aft,(abs(rear.x)+abs(rear.y)-1.255)*0.7071);
+  mid = max(mid,(abs(p.x)+abs(p.y-4.35)-1.925)*0.7071);
+  // Faceted side fairings, with the underside cut away over the tanks.
+  vec3 fair = vec3(abs(p.x)-1.13,p.y-4.49,p.z+0.34);
+  float shoulder = sdBox(fair,vec3(0.235,0.65,0.675));
+  shoulder = max(shoulder, (fair.x + abs(fair.y) - 0.63)*0.7071);
+  shoulder = max(shoulder, (fair.x + abs(fair.z) - 0.61)*0.7071);
+  mid = min(mid,shoulder);
   // Propellant tanks bulging from the flanks.
   // (Flattened, under their blankets.)
   float tanks = min(sdEllipsoid(p - vec3(1.1, 3.75, -0.55), vec3(0.34, 0.44, 0.56)), sdEllipsoid(p - vec3(-1.1, 3.75, -0.55), vec3(0.34, 0.44, 0.56)));
@@ -136,7 +157,10 @@ float lmMap(vec3 p, out float mat) {
   vec2 wq = vec2(abs(f.x) - 0.5, f.y);
   float win = max(sdTriangle(wq, vec2(-0.3, -0.2), vec2(0.28, -0.2), vec2(0.28, 0.25)), abs(f.z + 0.03 * f.y) - 0.06);
   if (win < d + 0.004 && win < 0.01) { mat = 6.0; }
-  // The forward hatch, a square outline below the windows.
+  // Raised lip and recessed forward hatch below the windows.
+  float hatch = sdRoundBox(p-vec3(0,3.73,1.375),vec3(0.45,0.445,0.2),0.046);
+  hatch = max(hatch,-sdRoundBox(p-vec3(0,3.73,1.59),vec3(0.389,0.386,0.05),0.04));
+  if (hatch < d) { d=hatch; mat=2.0; }
   // Docking tunnel on top, with its drogue ring; the two VHF antennas.
   float tun = sdCylinder(p - vec3(0.0, 5.7, -0.25), 0.42, 0.28);
   tun = min(tun, sdTorus(p - vec3(0.0, 5.99, -0.25), 0.36, 0.035));
@@ -148,7 +172,18 @@ float lmMap(vec3 p, out float mat) {
   float radar = max(sdSphere(rr, 0.32), -sdSphere(rr - vec3(0.0, 0.05, 0.15), 0.3));
   radar = min(radar, sdCapsule(p, vec3(0.0, 5.35, 0.7), vec3(0.0, 5.95, 0.75), 0.05));
   vec3 sb = p - vec3(-1.05, 6.25, -1.0);
-  float sband = max(sdSphere(sb, 0.34), -sdSphere(sb - vec3(0.12, 0.1, 0.0), 0.32));
+  // A shallow parabolic reflector, rolled edge and tripod feed.
+  vec3 pointing = normalize(vec3(0.35,0.9,-0.23));
+  vec3 tangent = normalize(cross(pointing,vec3(0,0,1)));
+  vec3 binormal = cross(pointing,tangent);
+  vec3 dishP = vec3(dot(tangent,sb),dot(pointing,sb),dot(binormal,sb));
+  float dr = length(dishP.xz);
+  float sband = max(dr-0.34,0.78*abs(dishP.y+0.065-1.12*dr*dr)-0.012);
+  sband = min(sband, length(vec2(dr-0.337,dishP.y-0.063))-0.014);
+  vec3 feed = vec3(0.0,0.23,0.0);
+  sband = min(sband,sdCapsule(dishP,feed,feed+vec3(0,0.095,0),0.039));
+  sband = min(sband,sdCapsule(dishP,vec3(0,0.044,0.31),feed,0.009));
+  sband = min(sband,sdCapsule(vec3(abs(dishP.x),dishP.yz),vec3(0.27,0.044,-0.155),feed,0.009));
   sband = min(sband, sdCapsule(p, vec3(-0.7, 5.3, -0.9), vec3(-1.0, 6.2, -1.0), 0.035));
   float dishes = min(radar, sband);
   if (dishes < d) { d = dishes; mat = 7.0; }
@@ -167,7 +202,11 @@ float lmMap(vec3 p, out float mat) {
   for (int i = 0; i < 4; i++) {
     vec2 s = vec2(i == 0 || i == 3 ? 1.0 : -1.0, i < 2 ? 1.0 : -1.0);
     vec3 dq = p - vec3(s.x * 1.5, 3.3, s.y * 1.0 - 0.2);
-    rcs = min(rcs, sdBox(dq, vec3(0.2, 0.015, 0.25)) - 0.005);
+    vec3 deflector = vec3(dq.x*s.x,dq.y,dq.z*s.y);
+    deflector.xy = rot2(-0.34)*deflector.xy;
+    float shield = sdBox(deflector,vec3(0.31,0.026,0.253));
+    shield = max(shield,(abs(deflector.x)+abs(deflector.z)-0.465)*0.7071);
+    rcs = min(rcs, min(shield, sdCapsule(dq,vec3(-0.19*s.x,-0.19,0.0),vec3(0),0.034)));
   }
   if (rcs < d) { d = rcs; mat = 8.0; }
   return d;

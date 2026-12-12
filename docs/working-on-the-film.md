@@ -11,7 +11,7 @@ film/
   lib.ts           helpers shared by the shots (beats and cues from the timeline, dissolve spans)
   shots/           the shots, one module per act (TypeScript)
   shaders/         the film's own GLSL chunks, included as <arrow-of-time/name>
-  text.ts          the caption builder: chapter cards, montage flashes, whispers, credits
+  text.ts          the caption builder: chapter cards, montage captions, whispers, credits
   score.py         the score (Python, on audio/studio)
   LICENSE.md       the film's license (CC BY 4.0) and how to credit it
 ```
@@ -24,8 +24,8 @@ hard-code a time that belongs there.
 
 ```json
 { "id": "moonlanding", "act": "human", "start": 229, "end": 246, "card": "chapter",
-  "layout": "upper-left", "captionDelay": 10.4, "captionUntil": 244.6,
-  "era": "1969", "line": "We set foot on another world." }
+  "layout": { "at": "upper-left", "y": 0.102 }, "captionDelay": 3.4, "captionUntil": 238.95,
+  "era": "20 July 1969", "line": "Apollo 11 lands on the Moon." }
 ```
 
 - **Beats** are the story's sections. The caption fields (`era`, `title`, `line`) are drawn by
@@ -33,11 +33,19 @@ hard-code a time that belongs there.
   `layout` places a card in the shot's negative space: `lower`, `lower-left`, `lower-right`,
   `left`, `right`, `upper-left`, `upper-right`, `upper`, `center`, or
   `{ "at": "lower-left", "x": 0.1, "y": 0.8 }`. `captionDelay` holds a card back so an event can
-  play first, and `captionUntil` takes it away before the beat ends.
+  play first, and `captionUntil` takes it away before the beat ends. Chapter cards and the shade
+  behind them share `cardTiming()`. Their entrance begins half a second after the beat plus
+  `captionDelay`. The fade shortens automatically for brief cards.
+- **Montage entries** keep their date and title even when the shot carries no text.
+  A `line` enables a caption and its shade. The chapter card starts at the entry’s `t`.
+  The first transition hides behind a palm. The remaining scenes cut at `t`, with
+  `uFrame` setting each camera’s centre and magnification in `civ-common.glsl`.
+  The shot’s `cuts` array keeps the shutter samples on the same side of the edit.
 - **Cues** are sync points: impacts, flashes, cuts, a voice. The score places its hits on them,
   and `tools/check_sync.py` measures the rendered film against the ones listed in `syncCues`.
 - Other lists live here too: the civilization's montage, star ignitions and deaths, the prologue
-  and epilogue lines, the title cards and the closing `credits`.
+  and epilogue lines, the title cards and the closing `credits`. Set `y` on a prologue or epilogue line
+  to move its baseline down the visible picture (0 at the top, 1 at the bottom).
 
 To lengthen or shorten a section, insert time rather than editing numbers by hand:
 `python3 tools/retime.py --at 108 --by 4 --extend moon` moves every beat, cue and listed time
@@ -89,8 +97,13 @@ Two rules save a lot of time:
 
 The caption layer draws text after tonemapping, from a sub-pixel glyph cache, so slow drifts
 never jitter. [`text.ts`](../film/text.ts) builds every card from the timeline: chapter cards,
-the civilization's montage flashes, whispers, the title cards and the closing credits. Check
+the civilization's montage captions, whispers, the title cards and the closing credits. Check
 typography on its own with `npm run still -- --t 10 --textonly`.
+
+The montage uses `onBeat` to bring up the date and the line together with a short fade.
+The `t` of each entry also starts its chord. The optional `until` is an absolute end time.
+Without it the caption clears two frames before the next cut. Review the sequence with
+`npm run still -- --sheet --from 186 --to 215 --n 40 --cols 5`.
 
 ## 4. The look
 
